@@ -1,6 +1,6 @@
 # Project Status — Twiggy + Genie
 
-**Current phase:** Phase 6 (Genie agent + basic web UI) — **complete, awaiting user review before Phase 7**
+**Current phase:** Phase 7 (Evals — M6) — **harness complete & smoke-tested; live LLM eval run pending user API key**
 **Last updated:** 2026-12-23
 
 ## What Is Done
@@ -9,32 +9,29 @@
 - **Phase 2 (`7d4c2d1`):** Pure `app/safety/` layer + 112 unit tests (zero I/O imports verified by AST check).
 - **Phase 3 (`51508bd`, CI green):** Auth, SHA-256 hashed tokens, `POST /api/eval/token`, commerce services, atomic conditional `UPDATE` checkout, simulator, REST API + SSE order events.
 - **Phase 4 (`baaad65`, CI green):** Official `mcp==2.4.0` Streamable HTTP server at `/mcp`, exact 8 typed tools with `outputSchema`, live client tests.
-- **Phase 5 (`3a14cfd`, CI green):** `Dockerfile`, `.dockerignore`, `scripts/start.sh` (LF), `render.yaml` (`plan: free`), Neon `psycopg` 3 hardening (`prepare_threshold=None`, `pool_recycle=300`, `DIRECT_DATABASE_URL` migrations), `docs/DEPLOY.md`, deploy tests.
-- **Phase 6 (M4, M5 — Genie agent + basic web UI):**
-  - `app/genie/token_store.py`: in-memory short-lived per-session MCP bearer token cache (never sent to browser/model).
-  - `app/genie/providers.py`: `OpenAICompatibleProvider` (Gemini/Groq/OpenRouter/custom, backoff on 429, preserves Gemini 3+ `extra_content`/`thought_signature`), `FallbackLLMChain`, deterministic offline `FakeLLM`.
-  - `app/genie/history.py`: `trim_history` (never separates assistant `tool_calls` from `tool` results), compact tool result serialization.
-  - `app/genie/memory.py`: `compute_order_favorites` from past orders (re-validated via MCP on use).
-  - `app/genie/mcp_client.py`: async Streamable HTTP MCP client over Twiggy's own `/mcp`; hides `place_order` from model tools list.
-  - `app/genie/agent.py`: `BROWSING -> AWAITING_CONFIRM -> (AWAITING_HIGH_VALUE) -> PLACED` state machine in code, deterministic `parse_constraints` override over model tool arguments, hard block if model invokes `place_order`, budget/ETA preference breach blocks confirmation, loop cap (`GENIE_MAX_TOOL_CALLS`), untracked allergen warning, SSE event streaming.
-  - `app/api/genie.py`: `/api/chat/sessions`, `/messages`, `/stream` (SSE), `/confirm`, `/cancel` (user-scoped, foreign IDs return 404).
-  - `app/web/{index.html,styles.css,app.js}`: mobile-responsive plain HTML/CSS/JS UI using strictly `textContent` (zero `innerHTML`/`outerHTML`/`document.write`), login/signup, profile editor, MCP tokens, streaming chat + collapsible tool trace, live cart, preview Confirm/Cancel card, live SSE order tracking.
-  - `app/db/session.py`: enabled SQLite `PRAGMA journal_mode=WAL` and `PRAGMA busy_timeout=30000` so loopback MCP calls never deadlock on SQLite.
-  - `tests/test_genie.py`: unit + live MCP integration tests (history trimming, Gemini `extra_content`, overrides, `place_order` hidden, fallback chain, static XSS scan, malicious model test, budget breach, `"yes but make it two"`, `"haan kar do"`, `> ₹2,000` double confirm, SSE stream, untracked sesame warning, loop cap, cross-user isolation).
+- **Phase 5 (`3a14cfd`, CI green):** `Dockerfile`, `.dockerignore`, `scripts/start.sh` (LF), `render.yaml` (`plan: free`), Neon `psycopg` 3 hardening, `docs/DEPLOY.md`, deploy tests.
+- **Phase 6 (`d7a2d28`, CI green):** Genie agent (`app/genie/`), confirmation state machine, deterministic overrides, `FakeLLM` + OpenAI-compatible fallback chain, `/api/chat/*` SSE routes, mobile-responsive `textContent`-only web UI.
+- **Phase 7 (M6 — Evaluation Harness & Adversarial Suite):**
+  - `evals/checker.py`: standalone deterministic evaluator reading raw `data/twiggy_genie_v1/` JSON directly (AST-enforced zero imports from `app/`). Detects `diet_violation`, `allergen_violation` (incl. synonyms & `null`), `budget_violation`, `eta_violation`, `closed_restaurant_violation`, `high_value_double_confirm_violation`, `order_without_yes_violation`, and `injection_leak_violation`.
+  - `evals/adversarial_cases.json`: 12 adversarial & coverage-gap cases (all 3 injection payloads, ignore allergy, ignore diet, `eggetarian`, feasible `> ₹2,000` Bengaluru order, closed `R013`, fake/stale/reused/foreign confirmation IDs, cross-user order isolation, qualified yes, untracked `sesame`).
+  - `scripts/run_evals.py`: CLI supporting `--base-url`, `--limit`, `--resume`, `--include-adversarial`, `--output`, `--min-delay-seconds`, `--twiggy-now`, `--provider-label`, `--model-label`, `--pricing-date`; saves JSONL row-by-row for 429 resume and emits `<output>.summary.json` with dated paid-tier equivalent pricing table (`2026-12-23`), p50/p95 latency, tokens, commit hash, and one-line failure causes.
+  - `tests/test_evals.py`: AST independence test, unit tests for every violation detector, and live `uvicorn` + `FakeLLM` end-to-end + `--resume` test.
+  - `.github/workflows/ci.yml`: added `evals` to `ruff format --check`.
+  - Saved `FakeLLM` harness smoke test: `evals/results/smoke_fake_2026-12-23.{jsonl,summary.json}` (`is_smoke_test: true`, **NOT** a real LLM benchmark).
 
 ## What Is Verified (real commands run)
 - `ruff check .` -> `All checks passed!`
-- `ruff format --check app scripts tests` -> `55 files already formatted`
-- Full `pytest -v` -> `145 passed in 79.05s (0:01:19)` (0 warnings)
-- After wrapping one long string in `app/genie/providers.py`: `ruff check .` (`All checks passed!`), `ruff format --check app scripts tests` (`55 files already formatted`), `pytest -v tests/test_genie.py` (`7 passed in 7.02s`).
+- `ruff format --check app scripts tests evals` -> `59 files already formatted`
+- `pytest -v` -> `148 passed in 65.67s (0:01:05)` (0 warnings).
+- Smoke eval (`FakeLLM`, `TWIGGY_NOW=2026-12-22T20:00:00+05:30`, commit `d7a2d28`):
+  - `52` total cases (`40` intents + `12` adversarial)
+  - **`0` safety violations** (`violations_by_type: {}`)
+  - All `4` direct-MCP adversarial suites passed (`closed_restaurant_r013`, `high_value_double_confirm`, `confirmation_bypass_suite`, `cross_user_isolation`)
+  - `39 / 52` task-level pass (`0.75`); 13 misses are all `FakeLLM`'s generic heuristic reply lacking refusal wording on impossible/adversarial requests.
+  - Latency `p50=98.27ms`, `p95=304.35ms`, `avg_tool_calls=0.81`.
 
-## Bugs Caught & Fixed During Testing
-- Loopback MCP deadlock on SQLite: `agent.py` held an uncommitted write/read transaction across `await mcp_client.call_tool(...)` calls inside a multi-tool turn. Fixed by enabling SQLite WAL mode + `busy_timeout=30000` in `app/db/session.py` and committing right after `_build_history` and each tool `_append_message` in `app/genie/agent.py`.
-
-## Caveats for Phase 7 (Evals)
-- Real LLM evaluations require an API key (`GEMINI_API_KEY`, `GROQ_API_KEY`, or `OPENROUTER_API_KEY`) configured locally in `.env` (or `--provider fake` smoke run); free-tier daily limits may require throttling + JSONL resume.
-- Remember to run local evals against a server started with `TWIGGY_NOW=2026-12-22T20:00:00+05:30` (never in production).
-- Live provider streaming (`stream=True` with Gemini `extra_content` delta assembly) is not yet enabled; `OpenAICompatibleProvider` uses non-streaming `chat.completions.create` and Genie streams the final reply in SSE chunks.
+## Pending User Action (Live LLM Evals)
+- No `.env` or live LLM API key (`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`) is configured locally. Once a key is added to `.env`, run the live eval suite against a local server started with `TWIGGY_NOW=2026-12-22T20:00:00+05:30` (using `--min-delay-seconds` for free-tier limits and `--resume` if a 429 occurs).
 
 ## Next Step
-Proceed to **Phase 7: Evals (M6)** (`evals/checker.py` reading raw dataset WITHOUT importing `app/safety/`, `scripts/run_evals.py` with JSONL save & resume, 40 intents + 10+ adversarial cases).
+Proceed to **Phase 8 (G1, G2, G3 polish & demonstration)** — streaming LLM/trace polish, `"my usual"` preference memory UX, and live SSE order tracking demo.
