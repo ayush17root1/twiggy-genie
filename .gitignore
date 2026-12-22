@@ -1,0 +1,13 @@
+.env
+.venv/
+data/
+*.db
+*.db-shm
+*.db-wal
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.agents/mcp_config.json
+.DS_Store
+Thumbs.db
