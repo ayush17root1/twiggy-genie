@@ -90,7 +90,7 @@
     panel.appendChild(totalRow);
   }
 
-  function renderOrder(order) {
+  function renderOrder(order, targetCard = null) {
     const panel = el("order-panel");
     clear(panel);
     if (!order) {
@@ -99,10 +99,44 @@
     }
     panel.appendChild(mk("div", "", `Order: ${order.order_id.slice(0, 8)}…`));
     panel.appendChild(mk("strong", "", `Status: ${order.status}`));
-    panel.appendChild(mk("div", "muted", `Total ₹${order.total} · ETA remaining ${order.eta_remaining_minutes ?? order.eta_minutes} min`));
+    panel.appendChild(
+      mk("div", "muted", `Total ₹${order.total} · ETA remaining ${order.eta_remaining_minutes ?? order.eta_minutes} min`)
+    );
+    if (order.timeline && order.timeline.length) {
+      for (const step of order.timeline) {
+        const cls = step.completed ? "timeline-row done" : "timeline-row";
+        panel.appendChild(mk("div", cls, `${step.completed ? "✓" : "○"} ${step.status}`));
+      }
+    }
+    if (["PLACED", "ACCEPTED"].includes(order.status)) {
+      const cancelBtn = mk("button", "ghost-btn", "Cancel order");
+      cancelBtn.type = "button";
+      cancelBtn.addEventListener("click", async () => {
+        try {
+          const updated = await api(`/api/orders/${encodeURIComponent(order.order_id)}/cancel`, {
+            method: "POST",
+          });
+          renderOrder(updated, targetCard);
+        } catch (err) {
+          appendMessage("assistant", `Cancel failed: ${err.message}`);
+        }
+      });
+      panel.appendChild(cancelBtn);
+    }
+    if (targetCard) {
+      clear(targetCard);
+      targetCard.appendChild(mk("strong", "", `Live Order ${order.order_id.slice(0, 8)}… — ${order.status}`));
+      targetCard.appendChild(
+        mk("div", "muted", `Total ₹${order.total} · ETA remaining ${order.eta_remaining_minutes ?? order.eta_minutes} min`)
+      );
+      if (order.timeline && order.timeline.length) {
+        const stages = order.timeline.map((s) => `${s.completed ? "✓" : "○"} ${s.status}`).join(" → ");
+        targetCard.appendChild(mk("div", "timeline-row", stages));
+      }
+    }
   }
 
-  function watchOrder(orderId) {
+  function watchOrder(orderId, targetCard = null) {
     if (state.orderStream) {
       state.orderStream.close();
       state.orderStream = null;
@@ -112,7 +146,7 @@
     state.orderStream = es;
     es.addEventListener("status", (ev) => {
       try {
-        renderOrder(JSON.parse(ev.data));
+        renderOrder(JSON.parse(ev.data), targetCard);
       } catch (_e) {
         /* ignore malformed event */
       }
@@ -120,6 +154,41 @@
     es.onerror = () => {
       es.close();
     };
+  }
+
+  function appendLiveOrderCard(order) {
+    const container = el("chat-messages");
+    const card = mk("div", "order-card");
+    container.appendChild(card);
+    renderOrder(order, card);
+    container.scrollTop = container.scrollHeight;
+    watchOrder(order.order_id, card);
+  }
+
+  async function loadFavorites() {
+    const bar = el("favorites-bar");
+    clear(bar);
+    try {
+      const data = await api("/api/profile/favorites");
+      const favs = data.favorites || [];
+      if (!favs.length) {
+        bar.classList.add("hidden");
+        return;
+      }
+      bar.appendChild(mk("span", "muted", "Your usuals:"));
+      for (const fav of favs) {
+        const chip = mk("button", "fav-chip", `${fav.dish_name} (${fav.times_ordered}×)`);
+        chip.type = "button";
+        chip.addEventListener("click", () => {
+          el("chat-input").value = `order my usual: ${fav.dish_name} (${fav.dish_id}) from ${fav.restaurant_name}`;
+          el("chat-form").dispatchEvent(new Event("submit", { cancelable: true }));
+        });
+        bar.appendChild(chip);
+      }
+      bar.classList.remove("hidden");
+    } catch (_e) {
+      bar.classList.add("hidden");
+    }
   }
 
   function renderPreviewCard(preview, sessionState) {
@@ -144,9 +213,9 @@
         appendMessage("assistant", res.reply, res.trace);
         renderPreviewCard(preview, res.state);
         if (res.order) {
-          renderOrder(res.order);
-          watchOrder(res.order.order_id);
+          appendLiveOrderCard(res.order);
           renderCart(null);
+          loadFavorites();
         }
       } catch (err) {
         appendMessage("assistant", err.message);
@@ -246,6 +315,7 @@
         }
       }
       await loadTokens();
+      await loadFavorites();
       await startNewChat();
     } catch (_err) {
       showAuth();
@@ -333,6 +403,10 @@
     sendBtn.disabled = true;
 
     const assistantBody = appendMessage("assistant", "");
+    const liveDetails = mk("details", "trace-box hidden");
+    const liveSummary = mk("summary", "", "Tool trace (0)");
+    liveDetails.appendChild(liveSummary);
+    assistantBody.parentElement.appendChild(liveDetails);
     const liveTrace = [];
     let streamedText = "";
     let lastPreview = null;
@@ -369,26 +443,31 @@
             assistantBody.textContent = streamedText;
           } else if (eventName === "tool_call") {
             liveTrace.push(payload);
+            liveDetails.classList.remove("hidden");
+            liveSummary.textContent = `Tool trace (${liveTrace.length})`;
+            const row = mk("div", "trace-item");
+            row.appendChild(mk("div", "", `${payload.name}(${JSON.stringify(payload.arguments || {})})`));
+            row.appendChild(mk("div", "muted", `${payload.is_error ? "ERROR: " : ""}${payload.result_summary} · ${payload.duration_ms}ms`));
+            liveDetails.appendChild(row);
           } else if (eventName === "cart") {
             renderCart(payload);
           } else if (eventName === "preview") {
             lastPreview = payload;
           } else if (eventName === "order") {
-            renderOrder(payload);
-            watchOrder(payload.order_id);
+            appendLiveOrderCard(payload);
             renderCart(null);
+            loadFavorites();
           } else if (eventName === "done") {
             assistantBody.textContent = payload.reply || streamedText;
-            if (payload.trace && payload.trace.length) {
-              const details = mk("details", "trace-box");
-              details.appendChild(mk("summary", "", `Tool trace (${payload.trace.length})`));
+            if (!liveTrace.length && payload.trace && payload.trace.length) {
+              liveDetails.classList.remove("hidden");
+              liveSummary.textContent = `Tool trace (${payload.trace.length})`;
               for (const item of payload.trace) {
                 const row = mk("div", "trace-item");
                 row.appendChild(mk("div", "", `${item.name}(${JSON.stringify(item.arguments || {})})`));
                 row.appendChild(mk("div", "muted", `${item.is_error ? "ERROR: " : ""}${item.result_summary} · ${item.duration_ms}ms`));
-                details.appendChild(row);
+                liveDetails.appendChild(row);
               }
-              assistantBody.parentElement.appendChild(details);
             }
             renderPreviewCard(payload.preview || lastPreview, payload.state);
           }

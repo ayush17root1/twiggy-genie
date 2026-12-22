@@ -79,6 +79,41 @@ def _extract_extra_content(raw_tc: Any) -> dict[str, Any] | None:
     return None
 
 
+def assemble_stream_tool_calls(deltas: list[dict[str, Any]]) -> tuple[LLMToolCall, ...]:
+    """Assemble streamed OpenAI-compatible tool-call deltas, preserving Gemini extra_content."""
+    by_index: dict[int, dict[str, Any]] = {}
+    for chunk in deltas:
+        idx = int(chunk.get("index", 0))
+        slot = by_index.setdefault(
+            idx,
+            {"id": "", "name": "", "arguments": "", "extra_content": None},
+        )
+        if chunk.get("id"):
+            slot["id"] = str(chunk["id"])
+        fn = chunk.get("function") or {}
+        if isinstance(fn, dict):
+            if fn.get("name"):
+                slot["name"] += str(fn["name"])
+            if fn.get("arguments"):
+                slot["arguments"] += str(fn["arguments"])
+        extra = _extract_extra_content(chunk)
+        if extra is not None:
+            slot["extra_content"] = extra
+
+    calls: list[LLMToolCall] = []
+    for idx in sorted(by_index):
+        slot = by_index[idx]
+        calls.append(
+            LLMToolCall(
+                id=slot["id"] or f"stream_call_{idx}",
+                name=slot["name"],
+                arguments_json=slot["arguments"] or "{}",
+                extra_content=slot["extra_content"],
+            )
+        )
+    return tuple(calls)
+
+
 class OpenAICompatibleProvider:
     """Async OpenAI-compatible client supporting Gemini, Groq, OpenRouter, or custom endpoints."""
 
@@ -239,6 +274,18 @@ class FakeLLM:
                         "What cuisine or dish are you in the mood for, and do you have a budget?"
                     )
                 )
+            if "my usual" in text or text == "usual":
+                sys_text = next(
+                    (str(m.get("content") or "") for m in messages if m.get("role") == "system"),
+                    "",
+                )
+                if "Past favourites" not in sys_text:
+                    return LLMResponse(
+                        content=(
+                            "You don't have any past orders yet — what dish or cuisine "
+                            "would you like today?"
+                        )
+                    )
             if text in ("make it two", "make it 2") and not any(
                 m.get("role") == "tool" for m in messages
             ):

@@ -34,6 +34,7 @@ from app.commerce.errors import CommerceError
 from app.config import get_settings
 from app.db.models import Profile, User
 from app.db.session import get_db
+from app.genie.memory import compute_order_favorites
 
 router = APIRouter(prefix="/api", tags=["auth"])
 
@@ -123,6 +124,16 @@ async def read_profile(
         raise CommerceError("NOT_FOUND", "User not found.", status_code=404)
     profile = await get_profile(db, user_id)
     return _profile_response(user, profile)
+
+
+@router.get("/profile/favorites")
+async def read_profile_favorites(
+    user_id: str = Depends(require_current_user_id),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> dict[str, list[dict]]:
+    """G2 preference memory: top past non-cancelled dishes (re-validated before ordering)."""
+    favorites = await compute_order_favorites(db, user_id, limit=5)
+    return {"favorites": favorites}
 
 
 @router.put("/profile", response_model=ProfileResponse)
