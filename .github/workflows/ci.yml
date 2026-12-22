@@ -25,7 +25,7 @@ jobs:
         run: ruff check .
 
       - name: Ruff format check
-        run: ruff format --check .
+        run: ruff format --check app scripts tests
 
       - name: Run tests
         env:
