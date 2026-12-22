@@ -3,17 +3,22 @@
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.auth import router as auth_router
 from app.api.commerce import router as commerce_router
+from app.api.genie import router as genie_router
 from app.commerce.errors import CommerceError
 from app.config import Settings, get_settings
+from app.genie.agent import GenieAgent
 from app.mcp_server.server import create_mcp_server
 
+WEB_DIR = Path(__file__).resolve().parent / "web"
 logger = logging.getLogger(__name__)
 
 
@@ -21,6 +26,7 @@ def create_app(
     *,
     settings: Settings | None = None,
     session_factory: async_sessionmaker[AsyncSession] | None = None,
+    genie_agent: GenieAgent | None = None,
 ) -> FastAPI:
     cfg = settings or get_settings()
     mcp_server, mcp_app = create_mcp_server(settings=cfg, session_factory=session_factory)
@@ -42,6 +48,8 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.mcp_server = mcp_server
+    if genie_agent is not None:
+        app.state.genie_agent = genie_agent
 
     @app.exception_handler(CommerceError)
     async def commerce_error_handler(_request: Request, exc: CommerceError) -> JSONResponse:
@@ -53,9 +61,16 @@ def create_app(
             },
         )
 
-    # Register all REST routes BEFORE mounting the MCP ASGI app at "/".
+    # Register all REST routes and web assets BEFORE mounting the MCP ASGI app at "/".
     app.include_router(auth_router)
     app.include_router(commerce_router)
+    app.include_router(genie_router)
+
+    @app.get("/", include_in_schema=False)
+    async def web_index() -> FileResponse:
+        return FileResponse(WEB_DIR / "index.html")
+
+    app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
     app.mount("/", mcp_app)
     return app
 

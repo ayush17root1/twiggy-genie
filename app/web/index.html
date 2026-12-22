@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Twiggy + Genie</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Twiggy <span>+ Genie</span></div>
+    <nav id="nav-bar" class="nav-bar hidden">
+      <button type="button" data-tab="chat" class="tab-btn active">Chat</button>
+      <button type="button" data-tab="profile" class="tab-btn">Profile &amp; Tokens</button>
+      <button type="button" id="logout-btn" class="ghost-btn">Log out</button>
+    </nav>
+  </header>
+
+  <main id="auth-view" class="auth-shell">
+    <div class="card auth-card">
+      <h1>Order safely with Genie</h1>
+      <p class="muted">AI food ordering with code-enforced diet, allergen, and confirmation guardrails.</p>
+      <div class="auth-toggle">
+        <button type="button" id="show-login-btn" class="tab-btn active">Log in</button>
+        <button type="button" id="show-signup-btn" class="tab-btn">Sign up</button>
+      </div>
+      <div id="auth-error" class="alert hidden"></div>
+
+      <form id="login-form">
+        <label>Email <input type="email" name="email" required /></label>
+        <label>Password <input type="password" name="password" required minlength="8" /></label>
+        <button type="submit" class="primary-btn">Log in</button>
+      </form>
+
+      <form id="signup-form" class="hidden">
+        <label>Email <input type="email" name="email" required /></label>
+        <label>Password <input type="password" name="password" required minlength="8" /></label>
+        <label>City
+          <select name="city" id="signup-city" required></select>
+        </label>
+        <label>Diet
+          <select name="diet">
+            <option value="veg">Vegetarian</option>
+            <option value="jain">Jain</option>
+            <option value="eggetarian">Eggetarian</option>
+            <option value="nonveg">Non-veg</option>
+          </select>
+        </label>
+        <label>Allergens (comma-separated)
+          <input type="text" name="allergens" placeholder="peanut, dairy" />
+        </label>
+        <label>Default budget (₹)
+          <input type="number" name="default_budget" min="0" placeholder="500" />
+        </label>
+        <label>Address
+          <input type="text" name="address" placeholder="Indiranagar, Bengaluru" />
+        </label>
+        <button type="submit" class="primary-btn">Create account</button>
+      </form>
+    </div>
+  </main>
+
+  <main id="app-view" class="app-shell hidden">
+    <section id="tab-chat" class="chat-layout">
+      <div class="card chat-panel">
+        <div class="panel-head">
+          <h2>Genie Chat</h2>
+          <button type="button" id="new-chat-btn" class="ghost-btn">New chat</button>
+        </div>
+        <div id="chat-messages" class="chat-messages"></div>
+        <div id="preview-card" class="preview-card hidden"></div>
+        <form id="chat-form" class="chat-input-row">
+          <input
+            type="text"
+            id="chat-input"
+            placeholder="Try: spicy veg under ₹300 in 30 min, no peanuts"
+            autocomplete="off"
+            required
+          />
+          <button type="submit" class="primary-btn" id="send-btn">Send</button>
+        </form>
+      </div>
+
+      <aside class="side-stack">
+        <div class="card">
+          <h2>Live Cart</h2>
+          <div id="cart-panel" class="muted">Cart is empty.</div>
+        </div>
+        <div class="card">
+          <h2>Active Order</h2>
+          <div id="order-panel" class="muted">No active order yet.</div>
+        </div>
+      </aside>
+    </section>
+
+    <section id="tab-profile" class="profile-layout hidden">
+      <div class="card">
+        <h2>Profile &amp; Safety Preferences</h2>
+        <div id="profile-msg" class="alert ok hidden"></div>
+        <form id="profile-form">
+          <label>City
+            <select name="city" id="profile-city" required></select>
+          </label>
+          <label>Diet
+            <select name="diet" id="profile-diet">
+              <option value="veg">Vegetarian</option>
+              <option value="jain">Jain</option>
+              <option value="eggetarian">Eggetarian</option>
+              <option value="nonveg">Non-veg</option>
+            </select>
+          </label>
+          <label>Allergens (comma-separated)
+            <input type="text" name="allergens" id="profile-allergens" />
+          </label>
+          <label>Default budget (₹)
+            <input type="number" name="default_budget" id="profile-budget" min="0" />
+          </label>
+          <label>Address
+            <input type="text" name="address" id="profile-address" />
+          </label>
+          <button type="submit" class="primary-btn">Save profile</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>MCP Bearer Tokens</h2>
+        <p class="muted">Connect Cursor, Claude Desktop, or MCP Inspector to <code>/mcp</code>.</p>
+        <form id="token-form" class="inline-form">
+          <input type="text" name="name" placeholder="cursor" required />
+          <button type="submit" class="primary-btn">Create token</button>
+        </form>
+        <div id="new-token-box" class="token-box hidden"></div>
+        <div id="token-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
