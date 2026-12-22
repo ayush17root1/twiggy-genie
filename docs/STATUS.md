@@ -1,30 +1,34 @@
 # Project Status — Twiggy + Genie
 
-**Current phase:** Phase 4 (MCP server at `/mcp`) — **complete, awaiting user review & MCP Inspector check**
+**Current phase:** Phase 5 (Deploy preparation — Neon Postgres + Render free tier) — **complete, ready for user to deploy**
 **Last updated:** 2026-12-23
 
 ## What Is Done
 - **Phase 0 (`da0b5af`):** Data inspection, prompt-injection fixtures, spec, decisions, agent rules, MIT license, `.gitignore`.
 - **Phase 1 (`a28664d`, CI green `6fa01ae`):** Config, 12 async SQLAlchemy 2 ORM models, Alembic migration `669c413d8f06`, safe dataset fetcher, idempotent seeder (`120` / `3,000`), GitHub Actions CI.
 - **Phase 2 (`7d4c2d1`):** Pure `app/safety/` layer + 112 unit tests (zero I/O imports verified by AST check).
-- **Phase 3 (`51508bd`, CI green):** Auth (`argon2`, HMAC session cookies, SHA-256 hashed bearer tokens, `POST /api/eval/token`), commerce services (IST hours, ETA, simulator, catalog, versioned cart, atomic conditional `UPDATE` checkout), REST routers + SSE order events.
-- **Phase 4 (M3 — official `mcp==2.4.0` Streamable HTTP server mounted at `/mcp`):**
-  - Inspected installed `mcp==2.4.0` signatures directly before coding (confirmed `streamable_http_client` accepts `httpx2.AsyncClient` and yields a 2-tuple `(read, write)`).
-  - `app/mcp_server/schemas.py`: typed Pydantic v2 output models for all 8 tools (generating full MCP `outputSchema`).
-  - `app/mcp_server/server.py`: `DbTokenVerifier` (SHA-256 hash lookup, naive-to-UTC normalization, `expires_at` & `resource` audience validation), `AuthSettings(validate_token_resource=True)`, `TransportSecuritySettings(allowed_hosts, allowed_origins)` auto-including `PUBLIC_URL`, and the exact 8 tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`) with `ToolAnnotations`, explicit approval instructions on `preview_order`/`place_order`, and coded `ToolError`s.
-  - `app/main.py`: registers all REST routes first, mounts Streamable HTTP MCP app at `/`, runs `mcp_server.session_manager.run()` inside FastAPI `lifespan`, accepts optional `settings`/`session_factory` for isolated tests.
-  - `tests/test_mcp_server.py`: live `uvicorn` + real `mcp` 2.4.0 `streamable_http_client` test covering 401 (missing/invalid/revoked/expired), 421 (bad Host), 403 (bad Origin), exact 8 tools with input/output schemas, all 8 prompt-injection fixtures stripped, `DIET_BLOCKED`/`ALLERGEN_BLOCKED`/`RESTAURANT_CLOSED`, atomic swap preservation, fake/stale/expired/high-value confirmations, concurrent double `place_order`, and cross-user `NOT_FOUND`.
+- **Phase 3 (`51508bd`, CI green):** Auth, SHA-256 hashed tokens, `POST /api/eval/token`, commerce services, atomic conditional `UPDATE` checkout, simulator, REST API + SSE order events.
+- **Phase 4 (`baaad65`, CI green):** Official `mcp==2.4.0` Streamable HTTP server mounted at `/mcp` with `DbTokenVerifier`, `AuthSettings`, `TransportSecuritySettings`, exact 8 typed tools with `outputSchema`, and live MCP client tests.
+- **Phase 5 (Deploy preparation — Neon Postgres `psycopg` 3 + Render free tier):**
+  - `app/db/session.py`: configures `pool_recycle=300` and `prepare_threshold=None` for `postgresql+psycopg://` (confirmed against installed `psycopg 3.3.10` for Neon PgBouncer pooled connections).
+  - `app/db/migrations/env.py`: prefers `DIRECT_DATABASE_URL` over `DATABASE_URL` so migrations run over Neon's direct URL while the app uses the pooled URL.
+  - `app/main.py`: logs a warning on startup if `TWIGGY_NOW` is set in production.
+  - `Dockerfile` & `.dockerignore`: Python 3.13-slim, non-root `appuser`, runtime `/health` `HEALTHCHECK`, excludes `data/`, `.env`, `tests/`, `docs/`.
+  - `scripts/start.sh` (LF enforced by `.gitattributes`): runs `alembic upgrade head`, fetches dataset safely if missing, runs idempotent `scripts.seed`, launches `uvicorn --host 0.0.0.0 --port ${PORT:-8000} --workers 1`.
+  - `render.yaml`: Render Blueprint (`plan: free`, `runtime: docker`, `region: singapore`, `healthCheckPath: /health`, no `TWIGGY_NOW`).
+  - `docs/DEPLOY.md`: step-by-step Neon + Render checklist, env var table, cold-start note, curl smoke tests, and MCP Inspector check.
+  - `tests/test_deploy.py`: 8 tests covering Neon URL normalization (`postgresql+psycopg://`), engine options, atomic `UPDATE confirmations` Postgres dialect compilation, offline Alembic PostgreSQL DDL generation (`TIMESTAMP WITH TIME ZONE`), `Dockerfile`/`start.sh`/`render.yaml` checks (incl. LF line endings and no `TWIGGY_NOW`), and Render `PUBLIC_URL` allowlist auto-inclusion.
 
 ## What Is Verified (real commands run)
 - `ruff check .` -> `All checks passed!`
-- `ruff format --check app scripts tests` -> `45 files already formatted`
-- `pytest -v` -> `130 passed in 71.27s (0:01:11)` (0 warnings).
-- API fix caught during testing: `mcp==2.4.0` `streamable_http_client` yields `(read, write)` (2 values, not 3).
+- `ruff format --check app scripts tests` -> `46 files already formatted`
+- `pytest -v` -> `138 passed in 30.57s` (0 warnings).
+- Confirmed `psycopg==3.3.10` `AsyncConnection.connect(..., prepare_threshold: int | None = 5)`.
 
-## Not Yet Run / Not Yet Verified
-- Interactive check in MCP Inspector (`npx @modelcontextprotocol/inspector`) / Cursor / Claude Desktop (do after Phase 5 deploy or locally).
-- Remote GitHub Actions status for the Phase 4 commit (runs on push).
-- Phase 5: Early deployment (Neon Postgres + Render web service) and live `/mcp` verification.
+## Not Yet Verified (requires external tools / user accounts)
+- Docker image build/run locally (`docker` CLI is not installed on this machine; Dockerfile/start.sh validated statically and ready for Render build).
+- Live Neon Postgres connection, migration, and Render deployment (waiting for user to create Neon + Render services and paste env vars).
+- Remote GitHub Actions status for the Phase 5 commit (runs on push).
 
 ## Next Step
-Wait for user review of Phase 4 and GitHub Actions check, then proceed to **Phase 5: Deploy early** (give user the Neon/Render/env checklist first).
+User deploys to Neon + Render using `docs/DEPLOY.md` and verifies `/health`, `/api/eval/token`, and `/mcp` (401 without token, 200 with token). Then proceed to **Phase 6: Genie agent + basic UI**.

@@ -1,0 +1,46 @@
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_DATABASE_URL
+        sync: false
+      - key: PUBLIC_URL
+        sync: false
+      - key: ALLOWED_HOSTS
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: DELIVERY_FEE
+        value: "0"
+      - key: AVG_SPEED_KMH
+        value: "20.0"
+      - key: SIM_SPEED
+        value: "1.0"
+      - key: HIGH_VALUE_THRESHOLD
+        value: "2000"
+      - key: CONFIRMATION_TTL_SECONDS
+        value: "300"
+      - key: EVAL_RATE_LIMIT_PER_MIN
+        value: "120"
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false

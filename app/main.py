@@ -1,5 +1,6 @@
 """FastAPI application entrypoint serving REST API, /mcp, and (Phase 6) Genie web UI."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -13,6 +14,8 @@ from app.commerce.errors import CommerceError
 from app.config import Settings, get_settings
 from app.mcp_server.server import create_mcp_server
 
+logger = logging.getLogger(__name__)
+
 
 def create_app(
     *,
@@ -24,6 +27,11 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if cfg.is_production and cfg.twiggy_now:
+            logger.warning(
+                "TWIGGY_NOW is set in production (%s). Unset it so real IST hours apply.",
+                cfg.twiggy_now,
+            )
         async with mcp_server.session_manager.run():
             yield
 

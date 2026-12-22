@@ -31,6 +31,11 @@ def create_async_db_engine(database_url: str) -> AsyncEngine:
     kwargs: dict[str, Any] = {"pool_pre_ping": True}
     if url.startswith("sqlite+aiosqlite"):
         kwargs["connect_args"] = {"timeout": 30}
+    elif url.startswith("postgresql+psycopg"):
+        # Neon pooled (PgBouncer) connections do not support prepared statements reliably,
+        # and serverless Postgres closes idle connections after autosuspend.
+        kwargs["pool_recycle"] = 300
+        kwargs["connect_args"] = {"prepare_threshold": None}
     engine = create_async_engine(url, **kwargs)
     if url.startswith("sqlite+aiosqlite"):
         _attach_sqlite_fk_pragma(engine)

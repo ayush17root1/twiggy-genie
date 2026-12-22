@@ -22,7 +22,7 @@ target_metadata = Base.metadata
 
 
 def get_database_url() -> str:
-    env_url = os.getenv("DATABASE_URL")
+    env_url = os.getenv("DIRECT_DATABASE_URL") or os.getenv("DATABASE_URL")
     if env_url:
         return normalize_database_url(env_url)
     return get_settings().async_database_url
