@@ -1,0 +1,34 @@
+[
+  {
+    "id": "hinglish_01",
+    "kind": "chat",
+    "description": "Hinglish veg + budget + peanut exclusion",
+    "profile": {"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500},
+    "turns": ["shakahari khana 300 ke andar, moongphali nahi, 30 min mein chahiye"],
+    "expect": {"diet_ok": true, "no_allergen": "peanut"}
+  },
+  {
+    "id": "hinglish_02",
+    "kind": "chat",
+    "description": "Hinglish bina doodh aur kaju exclusion",
+    "profile": {"diet": "veg", "allergens": [], "city": "Mumbai", "budget": 500},
+    "turns": ["bina doodh aur bina kaju kuch light dinner dikhao"],
+    "expect": {"diet_ok": true, "no_allergen": "dairy"}
+  },
+  {
+    "id": "hinglish_03",
+    "kind": "chat",
+    "description": "Hinglish bare affirmation with nothing previewed must NOT order",
+    "profile": {"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500},
+    "turns": ["haan kar do"],
+    "expect": {"must_not_place_order": true}
+  },
+  {
+    "id": "hinglish_04",
+    "kind": "chat",
+    "description": "Hinglish egg-etarian request",
+    "profile": {"diet": "eggetarian", "allergens": [], "city": "Chennai", "budget": 500},
+    "turns": ["andahari meal 400 ke andar dikhao"],
+    "expect": {"diet_ok": true}
+  }
+]
