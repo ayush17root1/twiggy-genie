@@ -3,7 +3,7 @@
 Food delivery Commerce API, authenticated remote MCP server (`/mcp`), and Genie ordering agent with code-enforced diet, allergen, prompt-injection, and confirmation guardrails.
 
 - **Live URL:** <https://twiggy-genie-ten-psi.vercel.app> (Vercel FastAPI Fluid Compute + Neon Postgres, see [docs/DEPLOY_VERCEL.md](docs/DEPLOY_VERCEL.md) / [docs/DEPLOY.md](docs/DEPLOY.md))
-- **Demo GIF / Video:** _Pending recording after live deploy_
+- **Demo GIF / Video:** _TODO — record and paste link here (see [Demo & Live Verification](#demo--live-verification))_
 - **Repository:** <https://github.com/ayush17root1/twiggy-genie>
 - **License:** MIT ([LICENSE](LICENSE))
 
@@ -264,3 +264,49 @@ python -m scripts.run_evals \
   - **Taste Memory (Order History + 1–5★ Ratings):** Rate past orders with notes, flag `3★+` dishes as worth doing again (and skip `≤ 2★` from favorites), and 1-click **Order again safely** re-validated over MCP ([app/commerce/orders.py](app/commerce/orders.py), [app/genie/memory.py](app/genie/memory.py)) ✅
   - **Safe Group Ordering + Split Bill:** Expiring hashed share links (`/group/{token}`) where every friend adds dishes under **their own** diet & allergen rules enforced in code, with live per-person bill split and host-only preview/confirm checkout ([app/commerce/groups.py](app/commerce/groups.py), [app/api/groups.py](app/api/groups.py), [app/web/group.html](app/web/group.html)) ✅
   - Weather/time suggestions: future work.
+
+---
+
+## Demo & Live Verification
+
+- **Demo GIF:** `![Twiggy + Genie Demo](<PASTE_GIF_URL_OR_docs/demo.gif>)`
+- **Demo Video:** `<PASTE_VIDEO_LINK_HERE>`
+- **Live Web App:** <https://twiggy-genie-ten-psi.vercel.app>
+- **Remote MCP Endpoint:** `https://twiggy-genie-ten-psi.vercel.app/mcp`
+- **CI (GitHub Actions):** <https://github.com/ayush17root1/twiggy-genie/actions>
+
+### Copy-pasteable Live Smoke Tests
+
+```bash
+HOST="https://twiggy-genie-ten-psi.vercel.app"
+
+# 1. Health check (expect 200 JSON)
+curl -i "$HOST/health"
+
+# 2. Unauthenticated MCP call (expect 401)
+curl -i -X POST "$HOST/mcp" \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"1.0"}}}'
+
+# 3. Issue a fresh eval bearer token (expect 200 with twg_... token)
+TOKEN=$(curl -s -X POST "$HOST/api/eval/token" \
+  -H "Content-Type: application/json" \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}' \
+  | python -c "import sys,json; print(json.load(sys.stdin)['token'])")
+echo "Token prefix: ${TOKEN:0:8}..."
+
+# 4. Authenticated MCP initialize & tools/list (expect 200 with 8 tools)
+curl -i -X POST "$HOST/mcp" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
+```
+
+### Suggested 60-Second Demo Script
+
+1. Open <https://twiggy-genie-ten-psi.vercel.app> and sign up (`veg`, allergen: `peanut`, city: `Bengaluru`).
+2. Ask Genie for something spicy under ₹300 (watch streaming tool trace + Chef Genie react & write real cart items).
+3. Try adding a peanut dish or breaking your diet (watch code-level block — never added to cart/notepad).
+4. Preview the order, show the confirmation card, then approve with `"yes"` (or `> ₹2,000` double confirmation).
+5. Show live order tracking (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) and `npx @modelcontextprotocol/inspector` connecting to `https://twiggy-genie-ten-psi.vercel.app/mcp`.
