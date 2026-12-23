@@ -1,0 +1,36 @@
+# Dish Photo Credits
+
+Studio category photos (`biryani.jpg`, `curry_paneer.jpg`, `south_indian.jpg`, `chinese_noodles.jpg`, `street_chaat.jpg`, `seafood.jpg`, `tikka_tandoori.jpg`, `healthy_bowl.jpg`, `dessert.jpg`, `thali.jpg`, `peanut_chikki.jpg`, `fruit_custard.jpg`, `vada_pav.jpg`) were generated for this project.
+
+Exact dish photographs below are sourced from Wikimedia Commons:
+
+- `chicken_kathi_roll.jpg` — [File:Chicken-kathi-roll-recipe.jpg](https://commons.wikimedia.org/wiki/File:Chicken-kathi-roll-recipe.jpg) (Wikimedia Commons)
+- `chilli_paneer.jpg` — [File:A full plate chilli paneer in Kolkata, West Bengal.jpg](https://commons.wikimedia.org/wiki/File:A_full_plate_chilli_paneer_in_Kolkata,_West_Bengal.jpg) (Wikimedia Commons)
+- `fish_fry.jpg` — [File:Bolenjir Rava Fry (Semolina-Coated Crispy Silverbelly Fish Fry).jpg](https://commons.wikimedia.org/wiki/File:Bolenjir_Rava_Fry_(Semolina-Coated_Crispy_Silverbelly_Fish_Fry).jpg) (Wikimedia Commons)
+- `idli_sambar.jpg` — [File:Idli Sambar-Noida-UP-SP004.jpg](https://commons.wikimedia.org/wiki/File:Idli_Sambar-Noida-UP-SP004.jpg) (Wikimedia Commons)
+- `kadai_paneer.jpg` — [File:Kadai Paneer-Delhi-12.jpg](https://commons.wikimedia.org/wiki/File:Kadai_Paneer-Delhi-12.jpg) (Wikimedia Commons)
+- `kung_pao_chicken.jpg` — [File:Kung-pao-shanghai.jpg](https://commons.wikimedia.org/wiki/File:Kung-pao-shanghai.jpg) (Wikimedia Commons)
+- `mutton_biryani.jpg` — [File:A home made plate of mutton biryani served with chicken kassa cooked in the bengali style.jpg](https://commons.wikimedia.org/wiki/File:A_home_made_plate_of_mutton_biryani_served_with_chicken_kassa_cooked_in_the_bengali_style.jpg) (Wikimedia Commons)
+- `rasmalai.jpg` — [File:Indian sweet delight.jpg](https://commons.wikimedia.org/wiki/File:Indian_sweet_delight.jpg) (Wikimedia Commons)
+- `butter_chicken.jpg` — [File:Butter Chicken, City Grill Kottayam.jpg](https://commons.wikimedia.org/wiki/File:Butter_Chicken,_City_Grill_Kottayam.jpg) (Wikimedia Commons)
+- `chettinad_chicken.jpg` — [File:A close-up of Chicken Chettinad.jpg](https://commons.wikimedia.org/wiki/File:A_close-up_of_Chicken_Chettinad.jpg) (Wikimedia Commons)
+- `dabeli.jpg` — [File:Daabeli.JPG](https://commons.wikimedia.org/wiki/File:Daabeli.JPG) (Wikimedia Commons)
+- `rava_upma.jpg` — [File:Broken rice upma & coconut chutney.jpg](https://commons.wikimedia.org/wiki/File:Broken_rice_upma_%26_coconut_chutney.jpg) (Wikimedia Commons)
+- `rogan_josh.jpg` — [File:Lamb Rogan Josh at Restaurant Guru, Tallinn.jpg](https://commons.wikimedia.org/wiki/File:Lamb_Rogan_Josh_at_Restaurant_Guru,_Tallinn.jpg) (Wikimedia Commons)
+- `aloo_paratha.jpg` — [Wikipedia: Paratha](https://en.wikipedia.org/wiki/Paratha)
+- `bhel_puri.jpg` — [Wikipedia: Bhel puri](https://en.wikipedia.org/wiki/Bhel_puri)
+- `chocolate_brownie.jpg` — [Wikipedia: Chocolate brownie](https://en.wikipedia.org/wiki/Chocolate_brownie)
+- `chole_bhature.jpg` — [Wikipedia: Chole bhature](https://en.wikipedia.org/wiki/Chole_bhature)
+- `crab_masala.jpg` — [Wikipedia: Crab curry](https://en.wikipedia.org/wiki/Crab_curry)
+- `dal_makhani.jpg` — [Wikipedia: Dal makhani](https://en.wikipedia.org/wiki/Dal_makhani)
+- `egg_fried_rice.jpg` — [Wikipedia: Fried rice](https://en.wikipedia.org/wiki/Fried_rice)
+- `grilled_chicken_bowl.jpg` — [Wikipedia: Chicken salad](https://en.wikipedia.org/wiki/Chicken_salad)
+- `jeera_rice.jpg` — [Wikipedia: Jeera bhaat](https://en.wikipedia.org/wiki/Jeera_bhaat)
+- `lemon_rice.jpg` — [Wikipedia: Chitranna](https://en.wikipedia.org/wiki/Chitranna)
+- `medu_vada.jpg` — [Wikipedia: Medu vada](https://en.wikipedia.org/wiki/Medu_vada)
+- `millet_khichdi.jpg` — [Wikipedia: Khichdi](https://en.wikipedia.org/wiki/Khichdi)
+- `mysore_masala_dosa.jpg` — [Wikipedia: Masala dosa](https://en.wikipedia.org/wiki/Masala_dosa)
+- `paneer_tikka_salad.jpg` — [Wikipedia: Paneer tikka](https://en.wikipedia.org/wiki/Paneer_tikka)
+- `pav_bhaji.jpg` — [Wikipedia: Pav bhaji](https://en.wikipedia.org/wiki/Pav_bhaji)
+- `sprouts_chaat.jpg` — [Wikipedia: Chaat](https://en.wikipedia.org/wiki/Chaat)
+- `veg_manchurian.jpg` — [Wikipedia: Manchurian (dish)](https://en.wikipedia.org/wiki/Manchurian_(dish))

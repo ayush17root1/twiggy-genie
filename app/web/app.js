@@ -1227,19 +1227,62 @@
     return svg;
   }
 
+  const EXACT_DISH_PHOTOS = {
+    "aloo paratha": "aloo_paratha.jpg",
+    "bhel puri": "bhel_puri.jpg",
+    "butter chicken": "butter_chicken.jpg",
+    "chettinad chicken": "chettinad_chicken.jpg",
+    "chicken kathi roll": "chicken_kathi_roll.jpg",
+    "chilli paneer": "chilli_paneer.jpg",
+    "chocolate brownie": "chocolate_brownie.jpg",
+    "chole bhature": "chole_bhature.jpg",
+    "crab masala": "crab_masala.jpg",
+    "dabeli": "dabeli.jpg",
+    "dal makhani": "dal_makhani.jpg",
+    "egg biryani": "biryani.jpg",
+    "egg fried rice": "egg_fried_rice.jpg",
+    "fish fry": "fish_fry.jpg",
+    "fruit custard": "fruit_custard.jpg",
+    "grilled chicken bowl": "grilled_chicken_bowl.jpg",
+    "gulab jamun": "dessert.jpg",
+    "hyderabadi chicken biryani": "biryani.jpg",
+    "idli sambar": "idli_sambar.jpg",
+    "jeera rice": "jeera_rice.jpg",
+    "kadai paneer": "kadai_paneer.jpg",
+    "kung pao chicken": "kung_pao_chicken.jpg",
+    "lemon rice": "lemon_rice.jpg",
+    "masala dosa": "south_indian.jpg",
+    "medu vada": "medu_vada.jpg",
+    "millet khichdi": "millet_khichdi.jpg",
+    "mutton biryani": "mutton_biryani.jpg",
+    "mysore masala dosa": "mysore_masala_dosa.jpg",
+    "paneer biryani": "biryani.jpg",
+    "paneer butter masala": "curry_paneer.jpg",
+    "paneer tikka salad": "paneer_tikka_salad.jpg",
+    "pani puri": "street_chaat.jpg",
+    "pav bhaji": "pav_bhaji.jpg",
+    "peanut chikki": "peanut_chikki.jpg",
+    "prawn curry": "seafood.jpg",
+    "quinoa salad": "healthy_bowl.jpg",
+    "rasmalai": "rasmalai.jpg",
+    "rava upma": "rava_upma.jpg",
+    "rogan josh": "rogan_josh.jpg",
+    "schezwan fried rice": "egg_fried_rice.jpg",
+    "sprouts chaat": "sprouts_chaat.jpg",
+    "vada pav": "vada_pav.jpg",
+    "veg dum biryani": "biryani.jpg",
+    "veg hakka noodles": "chinese_noodles.jpg",
+    "veg manchurian": "veg_manchurian.jpg",
+    "veg thali": "thali.jpg",
+    "veg thali (coastal)": "thali.jpg",
+  };
+
   function pickCategoryPhoto(dishName, cuisine) {
-    const n = String(dishName || "").toLowerCase();
+    const raw = String(dishName || "").trim().toLowerCase();
+    const base = raw.replace(/\s*\([^)]*\)\s*$/, "").trim();
+    if (EXACT_DISH_PHOTOS[raw]) return `/static/photos/${EXACT_DISH_PHOTOS[raw]}`;
+    if (EXACT_DISH_PHOTOS[base]) return `/static/photos/${EXACT_DISH_PHOTOS[base]}`;
     const c = String(cuisine || "").toLowerCase();
-    if (/biryani|pulao|hyderabadi|dum rice/.test(n)) return "/static/photos/biryani.jpg";
-    if (/dosa|idli|uttapam|vada|sambar|pongal|mysore/.test(n)) return "/static/photos/south_indian.jpg";
-    if (/noodle|ramen|momo|chow|hakka|manchurian|fried rice|wonton|dimsum/.test(n)) return "/static/photos/chinese_noodles.jpg";
-    if (/crab|prawn|fish|shrimp|coastal|lobster|squid|seafood/.test(n)) return "/static/photos/seafood.jpg";
-    if (/gulab|jamun|rasmalai|kheer|halwa|brownie|cake|ice cream|pastry|waffle|dessert|sweet|laddu|barfi|jalebi|kulfi/.test(n)) return "/static/photos/dessert.jpg";
-    if (/salad|quinoa|millet|sprouts|bowl|oat|detox|smoothie|healthy|avocado/.test(n)) return "/static/photos/healthy_bowl.jpg";
-    if (/chaat|puri|samosa|kachori|pav|bhaji|bhel|tikki|roll|kathi|frankie|dabeli|vada pav/.test(n)) return "/static/photos/street_chaat.jpg";
-    if (/tikka|kebab|tandoor|seekh|wing|grill|bbq|skewer/.test(n)) return "/static/photos/tikka_tandoori.jpg";
-    if (/thali|platter/.test(n)) return "/static/photos/thali.jpg";
-    if (/paneer|butter|masala|curry|dal|korma|kadai|makhani|palak|chole|rajma|naan|roti|mutton|chicken/.test(n)) return "/static/photos/curry_paneer.jpg";
     if (c.includes("biryani")) return "/static/photos/biryani.jpg";
     if (c.includes("south indian")) return "/static/photos/south_indian.jpg";
     if (c.includes("chinese")) return "/static/photos/chinese_noodles.jpg";
