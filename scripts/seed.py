@@ -92,7 +92,15 @@ def main() -> int:
     parser.add_argument("--database-url", default=settings.async_database_url)
     parser.add_argument("--data-dir", type=Path, default=settings.data_dir)
     args = parser.parse_args()
-    asyncio.run(_run(args.database_url, args.data_dir))
+    if sys.platform == "win32":
+        import selectors
+
+        asyncio.run(
+            _run(args.database_url, args.data_dir),
+            loop_factory=lambda: asyncio.SelectorEventLoop(selectors.SelectSelector()),
+        )
+    else:
+        asyncio.run(_run(args.database_url, args.data_dir))
     return 0
 
 
