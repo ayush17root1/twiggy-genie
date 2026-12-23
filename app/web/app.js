@@ -27,6 +27,131 @@
     "OTHER_RESTAURANT_IN_CART",
   ]);
 
+  const ORDER_QUOTES = [
+    {
+      tag: "Allergy Mode",
+      text: "Khane mein hai restriction? This app gives no friction — use our allergy mode to filter out unsafe dishes automatically.",
+    },
+    {
+      tag: "Voice Ordering",
+      text: "Haath busy hain? Tap Mic (en-IN / hi-IN) — just speak your craving, Chef Genie listens and writes it down.",
+    },
+    {
+      tag: "Safe Confirm",
+      text: "Koi surprise order nahi: Chef Genie always reads back your slip and waits for your explicit 'yes' before placing.",
+    },
+    {
+      tag: "Taste Memory",
+      text: "Pehle order kiya tha & gave it 3★+? Check My Orders — Genie remembers what's worth doing again.",
+    },
+    {
+      tag: "Hinglish Ready",
+      text: "Bina peanut, jain, 300 ke andar? Seedha Hinglish mein bolo — safety rules run in code, not just the prompt.",
+    },
+    {
+      tag: "High-Value Gate",
+      text: "Bill ₹2,000 ke upar? Chef Genie double-checks with you a second time before ringing the kitchen bell.",
+    },
+  ];
+  let quoteIdx = 0;
+  let quoteTimer = null;
+
+  function renderBorderPizzas() {
+    const host = el("border-pizzas");
+    if (!host) return;
+    clear(host);
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const mkSvg = (tag, attrs = {}, parent = null) => {
+      const n = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+      if (parent) parent.appendChild(n);
+      return n;
+    };
+    const spots = [
+      "pz-tl",
+      "pz-tr is-reverse",
+      "pz-ml is-reverse",
+      "pz-mr",
+      "pz-bl",
+      "pz-br is-reverse",
+    ];
+    for (const cls of spots) {
+      const svg = mkSvg("svg", { viewBox: "0 0 120 120", class: `border-pizza ${cls}` });
+      // Golden crust
+      mkSvg("circle", { cx: 60, cy: 60, r: 54, fill: "#D99216", stroke: "#1C1613", "stroke-width": 4 }, svg);
+      // Warm tomato sauce ring
+      mkSvg("circle", { cx: 60, cy: 60, r: 44, fill: "#E6511E", stroke: "#1C1613", "stroke-width": 2.4 }, svg);
+      // Melted cheese base
+      mkSvg("circle", { cx: 60, cy: 60, r: 38, fill: "#FBE5B0" }, svg);
+      // Slice lines
+      for (const angle of [0, 60, 120]) {
+        const rad = (angle * Math.PI) / 180;
+        const dx = Math.cos(rad) * 44;
+        const dy = Math.sin(rad) * 44;
+        mkSvg("line", { x1: 60 - dx, y1: 60 - dy, x2: 60 + dx, y2: 60 + dy, stroke: "#1C1613", "stroke-width": 2, opacity: 0.45 }, svg);
+      }
+      // Pepperoni / spiced paneer discs
+      const drops = [
+        [44, 42, 7.2, "#C43F12"],
+        [76, 44, 6.8, "#C43F12"],
+        [60, 32, 6, "#C43F12"],
+        [42, 72, 6.6, "#C43F12"],
+        [76, 74, 7, "#C43F12"],
+        [60, 86, 5.8, "#C43F12"],
+      ];
+      for (const [cx, cy, r, fill] of drops) {
+        mkSvg("circle", { cx, cy, r, fill, stroke: "#1C1613", "stroke-width": 1.6 }, svg);
+      }
+      // Fresh green basil leaves & olives
+      for (const [x, y, rot] of [[58, 56, -24], [34, 58, 30], [82, 58, -12], [62, 70, 40]]) {
+        mkSvg("ellipse", { cx: x, cy: y, rx: 5.5, ry: 2.8, fill: "#1B6B45", transform: `rotate(${rot} ${x} ${y})` }, svg);
+      }
+      for (const [x, y] of [[50, 48], [72, 64], [52, 76]]) {
+        mkSvg("circle", { cx: x, cy: y, r: 2.5, fill: "none", stroke: "#1C1613", "stroke-width": 2 }, svg);
+      }
+      host.appendChild(svg);
+    }
+  }
+
+  function showQuoteAt(index, fade = false) {
+    const tagEl = el("quote-tag");
+    const txtEl = el("quote-text");
+    if (!tagEl || !txtEl) return;
+    const q = ORDER_QUOTES[index % ORDER_QUOTES.length];
+    if (!fade) {
+      tagEl.textContent = q.tag;
+      txtEl.textContent = q.text;
+      return;
+    }
+    txtEl.classList.add("is-fading");
+    setTimeout(() => {
+      tagEl.textContent = q.tag;
+      txtEl.textContent = q.text;
+      txtEl.classList.remove("is-fading");
+    }, 180);
+  }
+
+  function showOrderQuotes() {
+    const banner = el("order-quotes-banner");
+    if (!banner) return;
+    banner.classList.remove("hidden");
+    showQuoteAt(quoteIdx, false);
+    if (quoteTimer) clearInterval(quoteTimer);
+    quoteTimer = setInterval(() => {
+      quoteIdx = (quoteIdx + 1) % ORDER_QUOTES.length;
+      showQuoteAt(quoteIdx, true);
+    }, 4800);
+  }
+
+  function hideOrderQuotes() {
+    const banner = el("order-quotes-banner");
+    if (banner) banner.classList.add("hidden");
+    if (quoteTimer) {
+      clearInterval(quoteTimer);
+      quoteTimer = null;
+    }
+  }
+
   const QUICK_PROMPTS = [
     "kuch sasta khilao",
     "spicy veg under ₹300 in 30 min",
@@ -457,6 +582,7 @@
     const card = mk("div", "order-card");
     container.appendChild(card);
     renderOrder(order, card, true);
+    hideOrderQuotes();
     container.scrollTop = container.scrollHeight;
     watchOrder(order.order_id, card);
   }
@@ -589,6 +715,7 @@
     state.sessionId = data.session_id;
     clear(el("chat-messages"));
     renderPreviewCard(null, "BROWSING");
+    showOrderQuotes();
     if (state.chef) state.chef.setState("greeting", { immediate: true });
     appendMessage("assistant", "What can I get you today? Tell me what you're craving — I'll note it down and enforce your diet and allergens automatically.");
   }
@@ -1136,6 +1263,14 @@
     });
   }
 
+  const nextQuoteBtn = el("quote-next-btn");
+  if (nextQuoteBtn) {
+    nextQuoteBtn.addEventListener("click", () => {
+      quoteIdx = (quoteIdx + 1) % ORDER_QUOTES.length;
+      showQuoteAt(quoteIdx, true);
+    });
+  }
+  renderBorderPizzas();
   initSpotlight();
   bootstrapSession();
 })();

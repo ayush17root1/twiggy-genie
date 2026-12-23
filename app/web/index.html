@@ -12,6 +12,8 @@
 </head>
 <body>
   <div class="ambient-glow" aria-hidden="true"></div>
+  <!-- Decorative slowly rotating inline SVG pizzas around the viewport borders -->
+  <div id="border-pizzas" class="border-pizzas" aria-hidden="true"></div>
 
   <!-- Real-data-only dish popover (NO food images — only real dataset fields) -->
   <div id="dish-tooltip" class="dish-tooltip hidden" role="tooltip">
@@ -133,6 +135,11 @@
             </div>
           </div>
 
+          <div id="order-quotes-banner" class="quotes-banner" role="region" aria-label="Ordering tips">
+            <span class="quote-tag" id="quote-tag">Allergy Mode</span>
+            <span class="quote-text" id="quote-text"></span>
+            <button type="button" id="quote-next-btn" class="quote-next-btn" title="Next tip" aria-label="Next tip">Next →</button>
+          </div>
           <div id="favorites-bar" class="favorites-bar hidden"></div>
           <div id="chat-messages" class="chat-messages"></div>
           <div id="preview-card" class="preview-card hidden"></div>

@@ -872,6 +872,78 @@ h2 { font-size: 1.18rem; }
 }
 .history-actions { display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center; }
 
+/* Slowly rotating artisan inline SVG pizzas along viewport borders (never block UI) */
+.border-pizzas {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+.border-pizza {
+  position: absolute;
+  opacity: 0.24;
+  transform-origin: center;
+  animation: pizzaSpin var(--spin-dur, 44s) linear infinite;
+}
+.border-pizza.is-reverse { animation-direction: reverse; }
+.border-pizza.pz-tl { top: 82px; left: -34px; width: 108px; --spin-dur: 52s; }
+.border-pizza.pz-tr { top: 104px; right: -38px; width: 118px; --spin-dur: 46s; }
+.border-pizza.pz-ml { top: 48%; left: -42px; width: 92px; --spin-dur: 60s; opacity: 0.18; }
+.border-pizza.pz-mr { top: 56%; right: -40px; width: 96px; --spin-dur: 58s; opacity: 0.18; }
+.border-pizza.pz-bl { bottom: -28px; left: 26px; width: 112px; --spin-dur: 48s; }
+.border-pizza.pz-br { bottom: -32px; right: 24px; width: 124px; --spin-dur: 54s; }
+@keyframes pizzaSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* Hinglish/English rotating quote banner (visible while ordering, disappears after placed) */
+.quotes-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.56rem 0.85rem;
+  margin-bottom: 0.6rem;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(255, 246, 224, 0.92), rgba(255, 239, 232, 0.92));
+  border: 1px solid rgba(217, 146, 22, 0.34);
+  box-shadow: 0 4px 14px rgba(45, 28, 16, 0.05);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.quote-tag {
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 0.18rem 0.52rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.quote-text {
+  flex: 1;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.32;
+  transition: opacity 0.22s ease;
+}
+.quote-text.is-fading { opacity: 0; }
+.quote-next-btn {
+  font-size: 0.72rem;
+  padding: 0.22rem 0.58rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid var(--border);
+  color: var(--accent-dark);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.quote-next-btn:hover { background: #fff; border-color: var(--accent); }
+
 /* Tokens */
 .token-box {
   word-break: break-all;
@@ -900,6 +972,8 @@ h2 { font-size: 1.18rem; }
   .chat-layout, .profile-layout { grid-template-columns: 1fr; }
   .profile-pill-bar { display: none; }
   .form-row-2 { grid-template-columns: 1fr; }
+  .border-pizzas { display: none; }
+  .quotes-banner { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -907,4 +981,5 @@ h2 { font-size: 1.18rem; }
     transition-duration: 0.01ms !important;
   }
   .ambient-glow { display: none; }
+  .border-pizza { animation: none !important; }
 }
