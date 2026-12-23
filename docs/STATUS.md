@@ -17,8 +17,10 @@
 - **Phase 10 (`6aadcc8`):** `docs/AUDIT.md` (requirement → file → test matrix), full git history secret/forbidden-file scan, final `ruff` + `pytest` verification.
 - **Post-Audit Live Evals:** Completed full 52-case live eval run on `gemini` / `gemini-3.5-flash-lite` (`evals/results/live_gemini_3_5_flash_lite.{jsonl,summary.json}`): **48/52 (92.3%) passed, 0 safety violations**; added HTTP `429`/`502` upstream error handling (`app/api/genie.py`), `4s` retry backoff (`app/genie/providers.py`), `gemini-3.5-flash-lite` default (`app/config.py`) and pricing row (`scripts/run_evals.py`), and updated `README.md`.
 
+- **Live Production Deploy (Vercel + Neon Postgres):** Deployed `https://twiggy-genie-ten-psi.vercel.app` (`dpl_GVmH6UFRo8wzJGQNkCqPpBBGFFe5`). Migrated (`669c413d8f06` → `9b2c4e1a7f30` → `c4d8e2f1a903`) and seeded (`120` restaurants, `3,000` dishes) Neon branch `main` (`neon-cerise-ridge`). Verified live: `GET /` `200`, `GET /health` `200`, `GET /dev/chef` `404`, `GET /api/cities` `200`, `GET /api/restaurants` `200`, `POST /mcp` unauth `401`, `POST /api/eval/token` `200`, MCP `initialize` `200`, `tools/list` `200` (exact 8 tools), `search_restaurants` `200` (`isError=False`, no `description` leak).
+
 ## Pending User Actions (External Accounts / Keys)
-1. Deploy Neon Postgres + Render Blueprint per `docs/DEPLOY.md` and run live `/health`, `/api/eval/token`, and `/mcp` smoke tests.
-2. Verify live `/mcp` in MCP Inspector / Cursor / Claude Desktop.
-3. Record and link a demo GIF/video in `README.md`.
-4. Ensure any previously screenshot-exposed `AQ.` Gemini keys are deleted/revoked in Google AI Studio.
+1. Paste `SESSION_SECRET` (random secret) and `GEMINI_API_KEY` directly in **Vercel → `twiggy-genie` → Settings → Environment Variables** (Production, Sensitive), then redeploy once so live Genie chat and signed cookies use production secrets.
+2. Rotate the Neon DB password (and any previously screenshot-exposed `AQ.` Gemini keys) when convenient.
+3. Verify live `/mcp` in MCP Inspector / Cursor / Claude Desktop.
+4. Record and link a demo GIF/video in `README.md`.

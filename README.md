@@ -2,7 +2,7 @@
 
 Food delivery Commerce API, authenticated remote MCP server (`/mcp`), and Genie ordering agent with code-enforced diet, allergen, prompt-injection, and confirmation guardrails.
 
-- **Live URL:** _Pending Render deployment — see [docs/DEPLOY.md](docs/DEPLOY.md)_
+- **Live URL:** <https://twiggy-genie-ten-psi.vercel.app> (Vercel FastAPI Fluid Compute + Neon Postgres, see [docs/DEPLOY_VERCEL.md](docs/DEPLOY_VERCEL.md) / [docs/DEPLOY.md](docs/DEPLOY.md))
 - **Demo GIF / Video:** _Pending recording after live deploy_
 - **Repository:** <https://github.com/ayush17root1/twiggy-genie>
 - **License:** MIT ([LICENSE](LICENSE))
