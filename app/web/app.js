@@ -679,11 +679,17 @@
 
   async function loadCities() {
     const data = await api("/api/cities");
+    state.validCities = data.valid_cities || [];
     for (const selectId of ["signup-city", "profile-city", "quick-city", "explore-city"]) {
       const select = el(selectId);
       if (!select) continue;
       clear(select);
-      for (const city of data.valid_cities || []) {
+      if (selectId === "explore-city") {
+        const allOpt = mk("option", "", "All 6 cities (120 kitchens)");
+        allOpt.value = "ALL";
+        select.appendChild(allOpt);
+      }
+      for (const city of state.validCities) {
         const opt = mk("option", "", city);
         opt.value = city;
         select.appendChild(opt);
@@ -1293,22 +1299,27 @@
     return "/static/photos/thali.jpg";
   }
 
-  function renderExploreCards(cards, { fullMode = false, cityLabel = "", totalKitchens = 0, hiddenNote = "" } = {}) {
+  const EXPLORE_PAGE_SIZE = 60;
+
+  function renderExploreCards(cards, { fullMode = false, cityLabel = "", totalKitchens = 0, hiddenNote = "", shownCount = EXPLORE_PAGE_SIZE } = {}) {
     const grid = el("explore-grid");
     const summary = el("explore-summary");
     if (!grid) return;
-    recordDishMeta(cards.map((c) => c.dish));
+    const oldMore = el("explore-load-more-wrap");
+    if (oldMore) oldMore.remove();
+    const visible = cards.slice(0, shownCount);
+    recordDishMeta(visible.map((c) => c.dish));
     clear(grid);
     if (summary) {
-      const modeText = fullMode ? "full menus loaded" : "preview: up to 3 dishes/kitchen — click 'Load all menus' to see all ~500";
-      summary.textContent = `Showing ${cards.length} safe dish(es) across ${totalKitchens} kitchen(s) in ${cityLabel} (${state.profile.diet.toUpperCase()} · ${modeText}).${hiddenNote}`;
+      const modeText = fullMode ? "full menus loaded" : "preview: up to 3 dishes/kitchen — click 'Load all menus' for full 500–3,000 dishes";
+      summary.textContent = `Showing ${visible.length} of ${cards.length} safe dish(es) across ${totalKitchens} kitchen(s) in ${cityLabel} (${state.profile.diet.toUpperCase()} · ${modeText}).${hiddenNote}`;
     }
     if (!cards.length) {
       grid.appendChild(mk("p", "muted", "No matching safe dishes found. Try clicking 'Clear' or unchecking 'Open now' (safety rules stay enforced)."));
       return;
     }
 
-    for (const { rest, dish } of cards) {
+    for (const { rest, dish } of visible) {
       const card = mk("article", "dish-card has-photo");
       const media = mk("div", "dish-card-media");
       const img = document.createElement("img");
@@ -1382,6 +1393,27 @@
       card.appendChild(body);
       grid.appendChild(card);
     }
+
+    if (cards.length > visible.length) {
+      const moreWrap = mk("div", "");
+      moreWrap.id = "explore-load-more-wrap";
+      moreWrap.style.textAlign = "center";
+      moreWrap.style.margin = "1.2rem 0 0.4rem";
+      const remaining = cards.length - visible.length;
+      const moreBtn = mk("button", "primary-btn", `Load more (+${Math.min(EXPLORE_PAGE_SIZE, remaining)}) · ${remaining} remaining`);
+      moreBtn.type = "button";
+      moreBtn.addEventListener("click", () => {
+        renderExploreCards(cards, {
+          fullMode,
+          cityLabel,
+          totalKitchens,
+          hiddenNote,
+          shownCount: shownCount + EXPLORE_PAGE_SIZE,
+        });
+      });
+      moreWrap.appendChild(moreBtn);
+      grid.parentElement.appendChild(moreWrap);
+    }
   }
 
   async function loadExploreMenu(loadAllMenus = false) {
@@ -1389,26 +1421,34 @@
     const cuisineSel = el("explore-cuisine");
     const citySel = el("explore-city");
     if (!grid || !state.profile) return;
+    const oldMore = el("explore-load-more-wrap");
+    if (oldMore) oldMore.remove();
     clear(grid);
-    grid.appendChild(mk("p", "muted", loadAllMenus ? "Loading full menus for all matching kitchens…" : "Loading safe dishes for your profile…"));
+    grid.appendChild(mk("p", "muted", loadAllMenus ? "Loading full menus for all matching kitchens (batched cleanly)…" : "Loading safe dishes for your profile…"));
 
     const chosenCity = (citySel && citySel.value) || state.profile.city;
-    const params = new URLSearchParams();
-    params.set("city", chosenCity);
-    params.set("diet", state.profile.diet);
-    for (const a of state.profile.allergens || []) params.append("exclude_allergens", a);
+    const citiesToFetch = chosenCity === "ALL" ? (state.validCities || [state.profile.city]) : [chosenCity];
     const q = el("explore-search").value.trim();
-    if (q) params.set("query", q);
     const cuis = cuisineSel ? cuisineSel.value : "";
-    if (cuis) params.set("cuisine", cuis);
     const maxP = el("explore-max-price").value.trim();
-    if (maxP) params.set("max_price", maxP);
-    if (el("explore-open-now").checked) params.set("open_now", "true");
-    params.set("limit", "20");
+    const openNow = el("explore-open-now").checked;
 
     try {
-      const data = await api(`/api/restaurants?${params.toString()}`);
-      const restaurants = data.restaurants || [];
+      const restResponses = await Promise.all(
+        citiesToFetch.map((c) => {
+          const params = new URLSearchParams();
+          params.set("city", c);
+          params.set("diet", state.profile.diet);
+          for (const a of state.profile.allergens || []) params.append("exclude_allergens", a);
+          if (q) params.set("query", q);
+          if (cuis) params.set("cuisine", cuis);
+          if (maxP) params.set("max_price", maxP);
+          if (openNow) params.set("open_now", "true");
+          params.set("limit", "20");
+          return api(`/api/restaurants?${params.toString()}`).then((d) => d.restaurants || []);
+        }),
+      );
+      const restaurants = restResponses.flat();
       if (cuisineSel && cuisineSel.options.length <= 1) {
         const cuisines = Array.from(new Set(restaurants.map((r) => r.cuisine).filter(Boolean))).sort();
         for (const c of cuisines) {
@@ -1426,16 +1466,24 @@
         for (const a of state.profile.allergens || []) menuParams.append("exclude_allergens", a);
         if (q) menuParams.set("query", q);
         if (maxP) menuParams.set("max_price", maxP);
-        const menuResults = await Promise.all(
-          restaurants.map((rest) =>
-            api(`/api/restaurants/${encodeURIComponent(rest.id)}/menu?${menuParams.toString()}`)
-              .then((m) => ({ rest: m.restaurant || rest, dishes: m.dishes || [], hidden: m.hidden_count || 0 }))
-              .catch(() => ({ rest, dishes: rest.dishes || [], hidden: 0 })),
-          ),
-        );
-        for (const entry of menuResults) {
-          hiddenSum += entry.hidden;
-          for (const dish of entry.dishes) cards.push({ rest: entry.rest, dish });
+        const batchSize = 10;
+        for (let i = 0; i < restaurants.length; i += batchSize) {
+          const chunk = restaurants.slice(i, i + batchSize);
+          const menuResults = await Promise.all(
+            chunk.map((rest) =>
+              api(`/api/restaurants/${encodeURIComponent(rest.id)}/menu?${menuParams.toString()}`)
+                .then((m) => ({ rest: m.restaurant || rest, dishes: m.dishes || [], hidden: m.hidden_count || 0 }))
+                .catch(() => ({ rest, dishes: rest.dishes || [], hidden: 0 })),
+            ),
+          );
+          for (const entry of menuResults) {
+            hiddenSum += entry.hidden;
+            for (const dish of entry.dishes) cards.push({ rest: entry.rest, dish });
+          }
+          const summaryEl = el("explore-summary");
+          if (summaryEl && restaurants.length > batchSize) {
+            summaryEl.textContent = `Loading full menus… ${Math.min(i + batchSize, restaurants.length)} / ${restaurants.length} kitchens (${cards.length} safe dishes so far)`;
+          }
         }
       } else {
         for (const rest of restaurants) {
@@ -1443,7 +1491,8 @@
         }
       }
       const hiddenNote = hiddenSum > 0 ? ` ${hiddenSum} unsafe dish(es) hidden by safety rules.` : "";
-      renderExploreCards(cards, { fullMode: loadAllMenus, cityLabel: chosenCity, totalKitchens: restaurants.length, hiddenNote });
+      const cityLabel = chosenCity === "ALL" ? "all 6 cities" : chosenCity;
+      renderExploreCards(cards, { fullMode: loadAllMenus, cityLabel, totalKitchens: restaurants.length, hiddenNote });
       state.exploreLoaded = true;
     } catch (err) {
       clear(grid);
