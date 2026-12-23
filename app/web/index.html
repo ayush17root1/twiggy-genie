@@ -3,33 +3,32 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Twiggy + Genie — Editorial AI Food Ordering</title>
+  <title>Twiggy + Genie — Chef Genie</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/chef.css" />
 </head>
 <body>
   <div class="ambient-glow" aria-hidden="true"></div>
 
-  <!-- Global cursor-following realistic food preview card -->
-  <div id="hover-preview" class="hover-preview hidden" aria-hidden="true">
-    <div class="hover-preview-media">
-      <img id="hover-preview-img" src="/static/assets/biryani.jpg" alt="" />
+  <!-- Real-data-only dish popover (NO food images — only real dataset fields) -->
+  <div id="dish-tooltip" class="dish-tooltip hidden" role="tooltip">
+    <div class="dish-tooltip-head">
+      <strong id="dt-name"></strong>
+      <span id="dt-price" class="dt-price"></span>
     </div>
-    <div class="hover-preview-meta">
-      <span id="hover-preview-tag" class="preview-tag">House Pick</span>
-      <strong id="hover-preview-title">Dish Preview</strong>
-      <span id="hover-preview-sub" class="muted">Hover dishes to explore</span>
-    </div>
+    <div id="dt-badges" class="dt-badges"></div>
+    <div id="dt-allergens" class="dt-allergens"></div>
   </div>
 
   <header class="topbar">
     <div class="brand-group">
-      <div class="brand-mark" aria-hidden="true">T</div>
+      <div id="brand-chef-logo" class="brand-logo-slot" aria-hidden="true"></div>
       <div>
         <div class="brand">Twiggy <span>+ Genie</span></div>
-        <div class="brand-sub">Safe culinary concierge · MCP powered</div>
+        <div class="brand-sub">Chef Genie · MCP powered</div>
       </div>
     </div>
 
@@ -44,14 +43,13 @@
 
   <main id="auth-view" class="auth-shell">
     <div class="auth-split">
-      <!-- Interactive parallax food showcase -->
-      <section class="hero-stage" id="hero-stage" aria-label="Featured dishes showcase">
+      <section class="hero-stage" aria-label="Meet Chef Genie">
         <div class="hero-copy">
           <span class="eyebrow">Code-enforced diet &amp; allergen safety</span>
-          <h1>Cravings move fast.<br /><em>Guardrails never blink.</em></h1>
+          <h1>Meet Chef Genie.<br /><em>Takes every order right.</em></h1>
           <p class="hero-lead">
-            Move your cursor across the table to inspect our hand-illustrated dishes.
-            Order naturally in English or Hinglish with live MCP tool traces and a hard confirmation gate.
+            Your personal chef-waiter writes down every item from the real cart, blocks allergens
+            and diet mismatches in code, reads back the slip, and waits for your &ldquo;yes&rdquo; before sending it to the kitchen.
           </p>
           <div class="hero-stats">
             <div class="stat-pill"><strong>120</strong><span>Kitchens</span></div>
@@ -60,35 +58,9 @@
           </div>
         </div>
 
-        <div class="hero-collage" id="hero-collage">
-          <figure class="float-dish dish-a" data-depth="24" data-dish="biryani">
-            <img src="/static/assets/biryani.jpg" alt="Hyderabadi saffron biryani" />
-            <figcaption><strong>Hyderabadi Biryani</strong><span>Saffron &amp; mint · Spice 4/5</span></figcaption>
-          </figure>
-          <figure class="float-dish dish-b" data-depth="-18" data-dish="kathi">
-            <img src="/static/assets/kathi-roll.jpg" alt="Crispy Kolkata kathi roll" />
-            <figcaption><strong>Kolkata Kathi Roll</strong><span>Street classic · 20 min</span></figcaption>
-          </figure>
-          <figure class="float-dish dish-c" data-depth="30" data-dish="dosa">
-            <img src="/static/assets/dosa.jpg" alt="Golden masala dosa with chutneys" />
-            <figcaption><strong>Masala Dosa</strong><span>Veg · Crispy &amp; light</span></figcaption>
-          </figure>
-          <figure class="float-dish dish-d" data-depth="-26" data-dish="paneer">
-            <img src="/static/assets/paneer-curry.jpg" alt="Paneer butter masala and garlic naan" />
-            <figcaption><strong>Paneer Makhani</strong><span>Rich gravy · Naan ready</span></figcaption>
-          </figure>
-          <figure class="float-dish dish-e" data-depth="16" data-dish="noodles">
-            <img src="/static/assets/noodles.jpg" alt="Spicy Hakka noodles and momos" />
-            <figcaption><strong>Chili Noodles &amp; Momos</strong><span>Fiery wok · Late night</span></figcaption>
-          </figure>
-          <figure class="float-dish dish-f" data-depth="-14" data-dish="chai">
-            <img src="/static/assets/dessert-chai.jpg" alt="Masala chai and gulab jamun" />
-            <figcaption><strong>Chai &amp; Gulab Jamun</strong><span>Sweet finish · Under ₹150</span></figcaption>
-          </figure>
-        </div>
+        <div id="auth-chef-stage" aria-label="Chef Genie preview"></div>
       </section>
 
-      <!-- Auth card -->
       <div class="card auth-card spotlight-card">
         <div class="auth-card-head">
           <h2>Welcome to your table</h2>
@@ -144,26 +116,14 @@
 
   <main id="app-view" class="app-shell hidden">
     <section id="tab-chat" class="chat-workspace">
-      <!-- Interactive movable Craving Deck -->
-      <section class="craving-deck" aria-label="Interactive dish cravings">
-        <div class="deck-head">
-          <div>
-            <h2>Move &amp; Explore Cravings</h2>
-            <p class="muted">Hover any illustrated dish to tilt &amp; inspect — click to ask Genie.</p>
-          </div>
-          <div id="favorites-bar" class="favorites-bar hidden"></div>
-        </div>
-        <div id="craving-rail" class="craving-rail"></div>
-      </section>
-
       <div class="chat-layout">
         <div class="card chat-panel spotlight-card">
           <div class="panel-head">
             <div class="panel-title-wrap">
               <span class="live-dot" aria-hidden="true"></span>
               <div>
-                <h2>Genie Concierge</h2>
-                <div class="muted small-text">English &amp; Hinglish · waits for your explicit “yes” before ordering</div>
+                <h2>Chef Genie</h2>
+                <div class="muted small-text">English &amp; Hinglish · waits for your explicit &ldquo;yes&rdquo; before ordering</div>
               </div>
             </div>
             <div class="panel-actions">
@@ -172,8 +132,12 @@
             </div>
           </div>
 
+          <div id="favorites-bar" class="favorites-bar hidden"></div>
           <div id="chat-messages" class="chat-messages"></div>
           <div id="preview-card" class="preview-card hidden"></div>
+
+          <!-- Chef Genie + lined-paper HTML notepad (compact strip on 360px phones) -->
+          <div id="chef-stage" class="chef-dock"></div>
 
           <form id="chat-form" class="chat-input-row">
             <input
@@ -193,7 +157,7 @@
               <h2>Live Cart</h2>
               <span id="cart-count-badge" class="count-badge hidden">0</span>
             </div>
-            <div id="cart-panel" class="muted">Cart is empty. Hover dishes to explore!</div>
+            <div id="cart-panel" class="muted">Cart is empty. Tell Chef Genie what you feel like eating!</div>
           </div>
 
           <div class="card order-shell spotlight-card">
@@ -205,7 +169,7 @@
           </div>
 
           <div class="card tip-card">
-            <div class="tip-title">Try saying…</div>
+            <div class="tip-title">Try asking Chef Genie&hellip;</div>
             <div class="quick-prompts" id="quick-prompts"></div>
           </div>
         </aside>
@@ -259,6 +223,7 @@
     </section>
   </main>
 
+  <script src="/static/chef.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

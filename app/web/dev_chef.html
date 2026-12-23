@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chef Genie — Dev State Lab</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/chef.css" />
+  <style>
+    .dev-lab { max-width: 980px; margin: 1.5rem auto; padding: 0 1rem 2rem; }
+    .dev-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+    .dev-grid { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 1rem 0; }
+    .dev-btn { font-size: 0.8rem; padding: 0.42rem 0.85rem; }
+    .dev-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .dev-section-label { font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0.9rem 0 0.35rem; }
+  </style>
+</head>
+<body>
+  <main class="dev-lab">
+    <div class="dev-head">
+      <div>
+        <h1>Chef Genie — Dev Preview Lab</h1>
+        <p class="muted">Dev-only route (disabled in production). Test every pose &amp; notepad scenario without LLM quota.</p>
+      </div>
+      <a class="ghost-btn" href="/" style="text-decoration:none;">Back to App</a>
+    </div>
+
+    <div id="lab-stage"></div>
+
+    <div class="dev-section-label">14 Character States</div>
+    <div class="dev-grid" id="state-buttons"></div>
+
+    <div class="dev-section-label">Tracking Sub-States</div>
+    <div class="dev-grid" id="track-buttons"></div>
+
+    <div class="dev-section-label">Notepad &amp; Safety Scenarios (Real Cart Format)</div>
+    <div class="dev-grid" id="pad-buttons"></div>
+  </main>
+
+  <script src="/static/chef.js"></script>
+  <script>
+    (() => {
+      "use strict";
+      const chef = window.ChefGenie.mount(document.getElementById("lab-stage"), { minPoseMs: 0 });
+
+      const sampleCart1 = {
+        restaurant: { name: "Spice Courtyard 14" },
+        items: [
+          { dish_id: "D0101", name: "Paneer Tikka Masala (Regular)", quantity: 1, unit_price: 220, line_total: 220 },
+        ],
+        total: 220,
+      };
+      const sampleCart2 = {
+        restaurant: { name: "Spice Courtyard 14" },
+        items: [
+          { dish_id: "D0101", name: "Paneer Tikka Masala (Regular)", quantity: 2, unit_price: 220, line_total: 440 },
+        ],
+        total: 440,
+      };
+      const sampleSwap = {
+        restaurant: { name: "Spice Courtyard 14" },
+        items: [
+          { dish_id: "D0108", name: "Mild Dal Makhani Bowl with Jeera Rice & Raita", quantity: 1, unit_price: 260, line_total: 260 },
+        ],
+        total: 260,
+      };
+
+      const stateButtons = document.getElementById("state-buttons");
+      for (const st of window.ChefGenie.STATES) {
+        if (st === "tracking") continue;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ghost-btn dev-btn";
+        btn.textContent = st;
+        btn.addEventListener("click", () => {
+          const extra = {};
+          if (st === "confirmed") extra.orderId = "ord9f2a1b44";
+          if (st === "double_checking") extra.message = "This order is ₹2,450 (> ₹2,000). Confirm one more time?";
+          if (st === "declining") extra.message = "ALLERGEN_BLOCKED: Peanut Pad Thai contains peanut — kept off your slip!";
+          chef.setState(st, { ...extra, immediate: true });
+        });
+        stateButtons.appendChild(btn);
+      }
+
+      const trackButtons = document.getElementById("track-buttons");
+      for (const sub of ["ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ghost-btn dev-btn";
+        btn.textContent = `tracking: ${sub}`;
+        btn.addEventListener("click", () => {
+          chef.setState("tracking", { status: sub, orderId: "ord9f2a1b44", immediate: true });
+        });
+        trackButtons.appendChild(btn);
+      }
+
+      const padActions = [
+        ["Empty slip", () => { chef.updateCart(null); chef.setState("greeting", { immediate: true }); }],
+        ["Add 1 paneer tikka", () => { chef.updateCart(sampleCart1); chef.setState("writing", { message: "Noted, 1 paneer tikka masala.", immediate: true }); }],
+        ['"Make it two"', () => { chef.updateCart(sampleCart2); chef.setState("correcting", { message: "Updated to 2 paneer tikka masala.", immediate: true }); }],
+        ["Swap (long dish name)", () => { chef.updateCart(sampleSwap, { showRemoved: true }); chef.setState("correcting", { message: "Crossed off paneer, noted mild dal makhani.", immediate: true }); }],
+        ["Blocked peanut dish (must NOT add)", () => { chef.setState("declining", { message: "ALLERGEN_BLOCKED: Peanut dish never touches your notepad.", immediate: true }); }],
+      ];
+      const padButtons = document.getElementById("pad-buttons");
+      for (const [label, fn] of padActions) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "primary-btn dev-btn";
+        btn.textContent = label;
+        btn.addEventListener("click", fn);
+        padButtons.appendChild(btn);
+      }
+
+      chef.setState("greeting", { immediate: true });
+    })();
+  </script>
+</body>
+</html>

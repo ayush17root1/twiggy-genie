@@ -1,5 +1,6 @@
-/* Twiggy + Genie plain vanilla JS frontend (Creative Editorial Edition).
+/* Twiggy + Genie plain vanilla JS frontend (Chef Genie Edition).
  * SECURITY: Always render untrusted server/dataset text with textContent — NEVER innerHTML.
+ * NO fake food images — dish hover/tap shows only real dataset fields.
  */
 (() => {
   "use strict";
@@ -10,65 +11,26 @@
     orderStream: null,
     lastCartCount: 0,
     showTrace: false,
+    dishMeta: new Map(),
+    chef: null,
+    authChef: null,
+    pendingCartAction: null,
   };
 
-  const DISH_ART = {
-    biryani: {
-      img: "/static/assets/biryani.jpg",
-      tag: "Royal Rice",
-      title: "Hyderabadi Biryani",
-      sub: "Fragrant saffron basmati · Spice 3–4/5",
-      badge: "Spicy 4/5",
-      prompt: "Find flavorful biryani under ₹300 that arrives quickly",
-    },
-    kathi: {
-      img: "/static/assets/kathi-roll.jpg",
-      tag: "Street Classic",
-      title: "Kolkata Kathi Roll",
-      sub: "Flaky wrap, mint chutney · Fast prep",
-      badge: "Quick Bite",
-      prompt: "Show me affordable kathi rolls or wraps under ₹200",
-    },
-    dosa: {
-      img: "/static/assets/dosa.jpg",
-      tag: "South Indian",
-      title: "Crispy Masala Dosa",
-      sub: "Golden crepe, sambar & chutneys",
-      badge: "Light & Veg",
-      prompt: "Order a crisp dosa or idli under ₹250",
-    },
-    paneer: {
-      img: "/static/assets/paneer-curry.jpg",
-      tag: "Rich Curry",
-      title: "Paneer & Garlic Naan",
-      sub: "Slow-simmered gravy · Comfort dinner",
-      badge: "Crowd Fav",
-      prompt: "Something creamy like paneer curry or dal under ₹350",
-    },
-    noodles: {
-      img: "/static/assets/noodles.jpg",
-      tag: "Wok & Dumplings",
-      title: "Chili Noodles & Momos",
-      sub: "High-heat toss · Spicy & bold",
-      badge: "Late Night",
-      prompt: "I want spicy noodles or momos under ₹280",
-    },
-    chai: {
-      img: "/static/assets/dessert-chai.jpg",
-      tag: "Sweet Finish",
-      title: "Chai & Gulab Jamun",
-      sub: "Warm cardamom tea & syrup sweets",
-      badge: "Under ₹150",
-      prompt: "Suggest a sweet dessert or chai snack under ₹150",
-    },
-  };
+  const BLOCKED_ERROR_CODES = new Set([
+    "ALLERGEN_BLOCKED",
+    "DIET_BLOCKED",
+    "RESTAURANT_CLOSED",
+    "UNKNOWN_ALLERGEN",
+    "MISSING_ALLERGENS",
+    "OTHER_RESTAURANT_IN_CART",
+  ]);
 
-  const CRAVING_KEYS = ["biryani", "kathi", "dosa", "paneer", "noodles", "chai"];
   const QUICK_PROMPTS = [
     "kuch sasta khilao",
     "spicy veg under ₹300 in 30 min",
     "no peanuts, light dinner",
-    "show me something sweet",
+    "make it two",
   ];
 
   const el = (id) => document.getElementById(id);
@@ -82,84 +44,98 @@
     while (node.firstChild) node.removeChild(node.firstChild);
   };
 
-  function pickDishArt(label = "") {
-    const s = String(label).toLowerCase();
-    if (/biryani|pulao|rice|khichdi|fried rice/.test(s)) return DISH_ART.biryani;
-    if (/roll|wrap|kathi|dabeli|burger|sandwich|taco|frankie/.test(s)) return DISH_ART.kathi;
-    if (/dosa|idli|upma|vada|uttapam|south|pongal/.test(s)) return DISH_ART.dosa;
-    if (/noodle|momo|hakka|manchurian|chinese|ramen|soup|pasta|pizza/.test(s)) return DISH_ART.noodles;
-    if (/chai|tea|coffee|dessert|sweet|gulab|jamun|cake|halwa|brownie|ice|kulfi|lassi/.test(s)) return DISH_ART.chai;
-    return DISH_ART.paneer;
+  /* ================= Real-data-only dish hover/tap tooltip ================= */
+  const tipBox = el("dish-tooltip");
+  const tipName = el("dt-name");
+  const tipPrice = el("dt-price");
+  const tipBadges = el("dt-badges");
+  const tipAllergens = el("dt-allergens");
+  let activeTipTarget = null;
+
+  function formatVegLabel(vegType) {
+    if (vegType === "veg") return "Veg";
+    if (vegType === "egg") return "Egg";
+    if (vegType === "nonveg") return "Non-veg";
+    return vegType ? String(vegType) : "Unknown diet";
   }
 
-  /* ================= Cursor-reactive effects ================= */
-  const hoverBox = el("hover-preview");
-  const hoverImg = el("hover-preview-img");
-  const hoverTag = el("hover-preview-tag");
-  const hoverTitle = el("hover-preview-title");
-  const hoverSub = el("hover-preview-sub");
-  let pointerX = -300;
-  let pointerY = -300;
-  let previewX = -300;
-  let previewY = -300;
-  let previewActive = false;
+  function showDishTooltip(target, dish) {
+    if (!tipBox || !dish) return;
+    tipName.textContent = dish.name || dish.dish_id || "Dish";
+    const priceVal = dish.price ?? dish.unit_price;
+    tipPrice.textContent = priceVal !== undefined && priceVal !== null ? `₹${priceVal}` : "";
+    clear(tipBadges);
 
-  function showHoverPreview(art, customTitle, customSub) {
-    if (!hoverBox || !art) return;
-    hoverImg.src = art.img;
-    hoverImg.alt = customTitle || art.title;
-    hoverTag.textContent = art.tag;
-    hoverTitle.textContent = customTitle || art.title;
-    hoverSub.textContent = customSub || art.sub;
-    previewActive = true;
-    hoverBox.classList.remove("hidden");
-    hoverBox.classList.add("visible");
+    const vegClass = dish.veg_type === "veg" ? "dt-badge is-veg" : dish.veg_type === "egg" ? "dt-badge is-egg" : "dt-badge is-nonveg";
+    tipBadges.appendChild(mk("span", vegClass, formatVegLabel(dish.veg_type)));
+    if (dish.jain_friendly) {
+      tipBadges.appendChild(mk("span", "dt-badge is-veg", "Jain"));
+    }
+    if (dish.spice_level !== undefined && dish.spice_level !== null) {
+      tipBadges.appendChild(mk("span", "dt-badge", `Spice ${dish.spice_level}/5`));
+    }
+    if (dish.allergens === null || dish.allergens === undefined) {
+      tipAllergens.textContent = "Allergens: unknown (blocked by safety rules)";
+    } else if (dish.allergens.length === 0) {
+      tipAllergens.textContent = "Allergens: none listed";
+    } else {
+      tipAllergens.textContent = `Allergens: ${dish.allergens.join(", ")}`;
+    }
+
+    activeTipTarget = target;
+    tipBox.classList.remove("hidden");
+    const rect = target.getBoundingClientRect();
+    const top = Math.max(10, rect.top - tipBox.offsetHeight - 8);
+    const left = Math.min(Math.max(10, rect.left), window.innerWidth - tipBox.offsetWidth - 12);
+    tipBox.style.top = `${top}px`;
+    tipBox.style.left = `${left}px`;
   }
 
-  function hideHoverPreview() {
-    previewActive = false;
-    if (hoverBox) hoverBox.classList.remove("visible");
+  function hideDishTooltip() {
+    activeTipTarget = null;
+    if (tipBox) tipBox.classList.add("hidden");
   }
 
-  function attachHoverArt(node, art, customTitle, customSub) {
-    node.addEventListener("pointerenter", () => showHoverPreview(art, customTitle, customSub));
-    node.addEventListener("pointerleave", hideHoverPreview);
-  }
-
-  function bindTiltCard(card) {
-    card.addEventListener("pointermove", (ev) => {
-      const r = card.getBoundingClientRect();
-      const nx = (ev.clientX - r.left) / Math.max(r.width, 1) - 0.5;
-      const ny = (ev.clientY - r.top) / Math.max(r.height, 1) - 0.5;
-      card.style.setProperty("--ry", `${(nx * 14).toFixed(2)}deg`);
-      card.style.setProperty("--rx", `${(-ny * 12).toFixed(2)}deg`);
+  function bindDishDataHover(node, dishOrId) {
+    const getDish = () => {
+      if (typeof dishOrId === "string") return state.dishMeta.get(dishOrId) || null;
+      return dishOrId;
+    };
+    node.addEventListener("pointerenter", () => {
+      const d = getDish();
+      if (d) showDishTooltip(node, d);
     });
-    card.addEventListener("pointerleave", () => {
-      card.style.setProperty("--ry", "0deg");
-      card.style.setProperty("--rx", "0deg");
-    });
-  }
-
-  function initMotionEngine() {
-    document.addEventListener("pointermove", (ev) => {
-      pointerX = ev.clientX;
-      pointerY = ev.clientY;
-      document.documentElement.style.setProperty("--cursor-x", `${pointerX}px`);
-      document.documentElement.style.setProperty("--cursor-y", `${pointerY}px`);
-
-      // Parallax floating dishes on auth hero
-      const collage = el("hero-collage");
-      if (collage && !el("auth-view").classList.contains("hidden")) {
-        const cx = ev.clientX / Math.max(window.innerWidth, 1) - 0.5;
-        const cy = ev.clientY / Math.max(window.innerHeight, 1) - 0.5;
-        for (const dish of collage.querySelectorAll(".float-dish")) {
-          const depth = Number(dish.getAttribute("data-depth") || 18);
-          dish.style.setProperty("--px", `${(cx * depth).toFixed(1)}px`);
-          dish.style.setProperty("--py", `${(cy * depth).toFixed(1)}px`);
-        }
+    node.addEventListener("pointerleave", hideDishTooltip);
+    node.addEventListener("click", (ev) => {
+      const d = getDish();
+      if (!d) return;
+      if (activeTipTarget === node) {
+        hideDishTooltip();
+      } else {
+        ev.stopPropagation();
+        showDishTooltip(node, d);
       }
+    });
+  }
 
-      // Spotlight glow inside cards
+  function recordDishMeta(dishes) {
+    if (!Array.isArray(dishes)) return;
+    for (const d of dishes) {
+      const id = d && (d.dish_id || d.id);
+      if (id) state.dishMeta.set(String(id), { ...d, dish_id: String(id) });
+    }
+  }
+
+  document.addEventListener("click", (ev) => {
+    if (activeTipTarget && !activeTipTarget.contains(ev.target)) {
+      hideDishTooltip();
+    }
+  });
+
+  function initSpotlight() {
+    document.addEventListener("pointermove", (ev) => {
+      document.documentElement.style.setProperty("--cursor-x", `${ev.clientX}px`);
+      document.documentElement.style.setProperty("--cursor-y", `${ev.clientY}px`);
       const spot = ev.target && ev.target.closest ? ev.target.closest(".spotlight-card") : null;
       if (spot) {
         const r = spot.getBoundingClientRect();
@@ -167,79 +143,25 @@
         spot.style.setProperty("--my", `${ev.clientY - r.top}px`);
       }
     });
-
-    // Smooth spring follow loop for cursor food preview card
-    const tick = () => {
-      if (previewActive && hoverBox) {
-        const targetX = Math.min(pointerX + 22, window.innerWidth - 230);
-        const targetY = Math.min(pointerY + 18, window.innerHeight - 280);
-        previewX += (targetX - previewX) * 0.22;
-        previewY += (targetY - previewY) * 0.22;
-        hoverBox.style.transform = `translate3d(${previewX.toFixed(1)}px, ${previewY.toFixed(1)}px, 0) scale(1)`;
-      }
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-
-    // Clicking a hero dish gently focuses the login email input with a subtle highlight.
-    // The cursor-following #hover-preview card activates on craving tiles, chat dish mentions,
-    // cart items, and usuals chips so it never duplicates the already-large hero card directly beneath.
-    for (const fig of document.querySelectorAll(".float-dish[data-dish]")) {
-      fig.addEventListener("click", () => {
-        const emailInput = document.querySelector('#login-form input[name="email"]');
-        if (emailInput) emailInput.focus();
-      });
-    }
   }
 
-  function renderCravingDeck() {
-    const rail = el("craving-rail");
-    if (!rail) return;
-    clear(rail);
-    for (const key of CRAVING_KEYS) {
-      const art = DISH_ART[key];
-      const card = mk("button", "craving-card");
-      card.type = "button";
-
-      const media = mk("div", "craving-card-media");
-      const img = mk("img");
-      img.src = art.img;
-      img.alt = art.title;
-      media.appendChild(img);
-      media.appendChild(mk("span", "craving-badge", art.badge));
-
-      card.appendChild(media);
-      card.appendChild(mk("div", "craving-title", art.title));
-      card.appendChild(mk("div", "craving-sub", art.tag));
-      card.appendChild(mk("div", "craving-action", "Ask Genie →"));
-
-      bindTiltCard(card);
-      attachHoverArt(card, art, art.title, `Click to ask: "${art.prompt}"`);
-      card.addEventListener("click", () => {
-        el("chat-input").value = art.prompt;
+  function renderQuickPrompts() {
+    const qp = el("quick-prompts");
+    if (!qp) return;
+    clear(qp);
+    for (const text of QUICK_PROMPTS) {
+      const chip = mk("button", "prompt-chip", text);
+      chip.type = "button";
+      chip.addEventListener("click", () => {
+        el("chat-input").value = text;
         el("chat-form").dispatchEvent(new Event("submit", { cancelable: true }));
       });
-      rail.appendChild(card);
-    }
-
-    const qp = el("quick-prompts");
-    if (qp) {
-      clear(qp);
-      for (const text of QUICK_PROMPTS) {
-        const chip = mk("button", "prompt-chip", text);
-        chip.type = "button";
-        chip.addEventListener("click", () => {
-          el("chat-input").value = text;
-          el("chat-form").dispatchEvent(new Event("submit", { cancelable: true }));
-        });
-        qp.appendChild(chip);
-      }
+      qp.appendChild(chip);
     }
   }
 
   /* ================= Safe Markdown Renderer (ZERO innerHTML) ================= */
-  function appendInlineSafe(parent, text, rowContext) {
-    // Tokenizes **bold**, `code`, and *italic* into DOM nodes safely.
+  function appendInlineSafe(parent, text) {
     const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
     let last = 0;
     let match;
@@ -255,12 +177,8 @@
         const isDishId = /^D\d{4}$/.test(codeText);
         const codeEl = mk("code", isDishId ? "code-pill dish-code-pill" : "code-pill", codeText);
         if (isDishId) {
-          attachHoverArt(
-            codeEl,
-            pickDishArt(rowContext || codeText),
-            codeText,
-            "Matched dish illustration preview"
-          );
+          codeEl.tabIndex = 0;
+          bindDishDataHover(codeEl, codeText);
         }
         parent.appendChild(codeEl);
       } else if (tok.startsWith("*") && tok.endsWith("*")) {
@@ -290,14 +208,14 @@
       if (/^[*_]*\(?\s*Note:/i.test(line)) {
         listEl = null;
         const cleanNote = line.replace(/^[*_\s(]+|[*_\s)]+$/g, "");
-        container.appendChild(mk("div", "md-note", `🛡 ${cleanNote}`));
+        container.appendChild(mk("div", "md-note", cleanNote));
         continue;
       }
       if (/^[-*•]\s+/.test(line)) {
         const content = line.replace(/^[-*•]\s+/, "");
         if (/^(Allergens?|Price|Spice|Prep|ETA|Rating|Note)\s*:/i.test(content)) {
           const metaRow = mk("div", "md-meta-line");
-          appendInlineSafe(metaRow, content, content);
+          appendInlineSafe(metaRow, content);
           container.appendChild(metaRow);
           continue;
         }
@@ -306,21 +224,21 @@
           container.appendChild(listEl);
         }
         const row = mk("div", "md-dish-row");
-        appendInlineSafe(row, content, content);
-        const art = pickDishArt(content);
-        attachHoverArt(row, art, content.replace(/\*|`/g, "").split("|")[0].trim().slice(0, 42), "Hover dish preview · Ask Genie to add");
+        appendInlineSafe(row, content);
+        const idMatch = content.match(/\b(D\d{4})\b/);
+        if (idMatch) bindDishDataHover(row, idMatch[1]);
         listEl.appendChild(row);
         continue;
       }
       listEl = null;
       if (/^\*\*[^*]+\*\*/.test(line) && line.length < 100) {
         const heading = mk("div", "md-heading");
-        appendInlineSafe(heading, line, line);
+        appendInlineSafe(heading, line);
         container.appendChild(heading);
         continue;
       }
       const p = mk("p", "md-para");
-      appendInlineSafe(p, line, line);
+      appendInlineSafe(p, line);
       container.appendChild(p);
     }
   }
@@ -361,6 +279,8 @@
     el("app-view").classList.add("hidden");
     el("nav-bar").classList.add("hidden");
     el("profile-pill-bar").classList.add("hidden");
+    hideDishTooltip();
+    if (state.authChef) state.authChef.setState("greeting", { immediate: true, announce: false });
     const err = el("auth-error");
     if (message) {
       err.textContent = message;
@@ -374,7 +294,7 @@
     el("auth-view").classList.add("hidden");
     el("app-view").classList.remove("hidden");
     el("nav-bar").classList.remove("hidden");
-    hideHoverPreview();
+    hideDishTooltip();
   }
 
   async function loadCities() {
@@ -390,13 +310,16 @@
     }
   }
 
-  /* ================= Cart & Order UI ================= */
-  function renderCart(cart) {
+  /* ================= Cart & Order UI (mirrors Chef Genie's notepad) ================= */
+  function renderCart(cart, opts = {}) {
+    if (cart && Array.isArray(cart.items)) recordDishMeta(cart.items);
+    if (state.chef) state.chef.updateCart(cart, opts);
+
     const panel = el("cart-panel");
     const badge = el("cart-count-badge");
     clear(panel);
     if (!cart || !cart.items || cart.items.length === 0) {
-      panel.appendChild(mk("p", "muted", "Cart is empty. Hover any dish above to start ordering!"));
+      panel.appendChild(mk("p", "muted", "Cart is empty. Tell Chef Genie what you feel like eating!"));
       badge.classList.add("hidden");
       state.lastCartCount = 0;
       return;
@@ -419,18 +342,14 @@
       panel.appendChild(restRow);
     }
     for (const item of cart.items) {
-      const art = pickDishArt(item.name);
       const row = mk("div", "cart-item");
-      const thumb = mk("img", "cart-thumb");
-      thumb.src = art.img;
-      thumb.alt = item.name;
+      row.appendChild(window.ChefGenie.createHeadLogo(30, "chef-head-logo cart-logo"));
       const info = mk("div", "cart-item-info");
       info.appendChild(mk("div", "cart-item-name", `${item.quantity} × ${item.name}`));
       info.appendChild(mk("div", "cart-item-sub", item.dish_id));
-      row.appendChild(thumb);
       row.appendChild(info);
       row.appendChild(mk("span", "cart-item-price", `₹${item.line_total}`));
-      attachHoverArt(row, art, item.name, `${item.quantity} × ₹${item.line_total / Math.max(item.quantity, 1)} · ${item.dish_id}`);
+      bindDishDataHover(row, item);
       panel.appendChild(row);
     }
     const totalRow = mk("div", "cart-total-row");
@@ -453,7 +372,7 @@
     return rail;
   }
 
-  function renderOrder(order, targetCard = null) {
+  function renderOrder(order, targetCard = null, updateChef = false) {
     const panel = el("order-panel");
     clear(panel);
     if (!order) {
@@ -481,8 +400,9 @@
           const updated = await api(`/api/orders/${encodeURIComponent(order.order_id)}/cancel`, {
             method: "POST",
           });
-          renderOrder(updated, targetCard);
+          renderOrder(updated, targetCard, true);
         } catch (err) {
+          if (state.chef) state.chef.setState("error", { message: err.message });
           appendMessage("assistant", `Cancel failed: ${err.message}`);
         }
       });
@@ -500,6 +420,15 @@
         targetCard.appendChild(mk("div", "timeline-row", stages));
       }
     }
+    if (updateChef && state.chef) {
+      if (order.status === "CANCELLED") {
+        state.chef.setState("cancelled", { message: "Order cancelled and ticket crossed out." });
+      } else if (order.status === "PLACED") {
+        state.chef.setState("confirmed", { orderId: order.order_id });
+      } else {
+        state.chef.setState("tracking", { status: order.status, orderId: order.order_id });
+      }
+    }
   }
 
   function watchOrder(orderId, targetCard = null) {
@@ -512,7 +441,7 @@
     state.orderStream = es;
     es.addEventListener("status", (ev) => {
       try {
-        renderOrder(JSON.parse(ev.data), targetCard);
+        renderOrder(JSON.parse(ev.data), targetCard, true);
       } catch (_e) {
         /* ignore malformed event */
       }
@@ -526,7 +455,7 @@
     const container = el("chat-messages");
     const card = mk("div", "order-card");
     container.appendChild(card);
-    renderOrder(order, card);
+    renderOrder(order, card, true);
     container.scrollTop = container.scrollHeight;
     watchOrder(order.order_id, card);
   }
@@ -543,9 +472,10 @@
       }
       bar.appendChild(mk("span", "muted small-text", "Your usuals:"));
       for (const fav of favs) {
-        const chip = mk("button", "fav-chip", `${fav.dish_name} (${fav.times_ordered}×)`);
+        const chip = mk("button", "fav-chip");
         chip.type = "button";
-        attachHoverArt(chip, pickDishArt(fav.dish_name), fav.dish_name, `From ${fav.restaurant_name} · Ordered ${fav.times_ordered}×`);
+        chip.appendChild(window.ChefGenie.createHeadLogo(16));
+        chip.appendChild(document.createTextNode(`${fav.dish_name} (${fav.times_ordered}×)`));
         chip.addEventListener("click", () => {
           el("chat-input").value = `order my usual: ${fav.dish_name} (${fav.dish_id}) from ${fav.restaurant_name}`;
           el("chat-form").dispatchEvent(new Event("submit", { cancelable: true }));
@@ -568,13 +498,15 @@
     box.classList.remove("hidden");
     const heading = sessionState === "AWAITING_HIGH_VALUE"
       ? `Second confirmation required (> ₹${preview.high_value_threshold || 2000})`
-      : "Ready to place your order?";
+      : "Ready to send to the kitchen?";
     box.appendChild(mk("strong", "", heading));
     box.appendChild(mk("div", "muted small-text", `Total ₹${preview.total} · ETA ${preview.eta_minutes} min · 5-min locked confirmation`));
     const actions = mk("div", "preview-actions");
     const confirmBtn = mk("button", "primary-btn", "Confirm & Place");
     confirmBtn.type = "button";
     confirmBtn.addEventListener("click", async () => {
+      confirmBtn.disabled = true;
+      if (state.chef) state.chef.setState("sending", { immediate: true });
       try {
         const res = await api(`/api/chat/sessions/${state.sessionId}/confirm`, { method: "POST" });
         appendMessage("assistant", res.reply, res.trace);
@@ -583,9 +515,16 @@
           appendLiveOrderCard(res.order);
           renderCart(null);
           loadFavorites();
+        } else if (res.state === "AWAITING_HIGH_VALUE" && state.chef) {
+          state.chef.setState("double_checking", { message: res.reply });
+        } else if (state.chef) {
+          state.chef.setState("error", { message: res.reply });
         }
       } catch (err) {
+        if (state.chef) state.chef.setState("error", { message: err.message });
         appendMessage("assistant", err.message);
+      } finally {
+        confirmBtn.disabled = false;
       }
     });
     const cancelBtn = mk("button", "ghost-btn", "Cancel");
@@ -595,7 +534,9 @@
         const res = await api(`/api/chat/sessions/${state.sessionId}/cancel`, { method: "POST" });
         appendMessage("assistant", res.reply);
         renderPreviewCard(null, res.state);
+        if (state.chef) state.chef.setState("cancelled", { message: "Crossed out — tell me what to change." });
       } catch (err) {
+        if (state.chef) state.chef.setState("error", { message: err.message });
         appendMessage("assistant", err.message);
       }
     });
@@ -606,6 +547,10 @@
 
   function appendMessage(role, text, trace = []) {
     const container = el("chat-messages");
+    const row = mk("div", `msg-row ${role}`);
+    if (role === "assistant" && window.ChefGenie) {
+      row.appendChild(window.ChefGenie.createAvatar(22));
+    }
     const wrap = mk("div", `msg ${role}`);
     const body = mk("div", "");
     if (role === "assistant") {
@@ -618,14 +563,15 @@
       const details = mk("details", "trace-box");
       details.appendChild(mk("summary", "", `Tool trace (${trace.length})`));
       for (const item of trace) {
-        const row = mk("div", "trace-item");
-        row.appendChild(mk("div", "", `${item.name}(${JSON.stringify(item.arguments || {})})`));
-        row.appendChild(mk("div", "muted", `${item.is_error ? "ERROR: " : ""}${item.result_summary} · ${item.duration_ms}ms`));
-        details.appendChild(row);
+        const trow = mk("div", "trace-item");
+        trow.appendChild(mk("div", "", `${item.name}(${JSON.stringify(item.arguments || {})})`));
+        trow.appendChild(mk("div", "muted", `${item.is_error ? "ERROR: " : ""}${item.result_summary} · ${item.duration_ms}ms`));
+        details.appendChild(trow);
       }
       wrap.appendChild(details);
     }
-    container.appendChild(wrap);
+    row.appendChild(wrap);
+    container.appendChild(row);
     container.scrollTop = container.scrollHeight;
     return body;
   }
@@ -635,7 +581,8 @@
     state.sessionId = data.session_id;
     clear(el("chat-messages"));
     renderPreviewCard(null, "BROWSING");
-    appendMessage("assistant", "Hi! Tell me what you're craving — or hover & click any illustrated dish above. I enforce your diet and allergen rules automatically.");
+    if (state.chef) state.chef.setState("greeting", { immediate: true });
+    appendMessage("assistant", "What can I get you today? Tell me what you're craving — I'll note it down and enforce your diet and allergens automatically.");
   }
 
   async function loadTokens() {
@@ -674,7 +621,7 @@
 
   async function bootstrapSession() {
     await loadCities();
-    renderCravingDeck();
+    renderQuickPrompts();
     try {
       const profile = await api("/api/profile");
       state.profile = profile;
@@ -761,7 +708,7 @@
       btn.classList.add("active");
       el("tab-chat").classList.toggle("hidden", target !== "chat");
       el("tab-profile").classList.toggle("hidden", target !== "profile");
-      hideHoverPreview();
+      hideDishTooltip();
     });
   }
 
@@ -786,9 +733,12 @@
     appendMessage("user", msg);
     const sendBtn = el("send-btn");
     sendBtn.disabled = true;
+    state.pendingCartAction = null;
+
+    if (state.chef) state.chef.setState("listening", { immediate: true });
 
     const assistantBody = appendMessage("assistant", "");
-    assistantBody.appendChild(mk("span", "typing-shimmer", "Searching safe kitchens…"));
+    assistantBody.appendChild(mk("span", "typing-shimmer", "Chef Genie is checking…"));
     const liveDetails = mk("details", "trace-box hidden");
     const liveSummary = mk("summary", "", "Tool trace (0)");
     liveDetails.appendChild(liveSummary);
@@ -796,6 +746,7 @@
     const liveTrace = [];
     let streamedText = "";
     let lastPreview = null;
+    let sawDecline = false;
 
     try {
       const res = await fetch(`/api/chat/sessions/${encodeURIComponent(state.sessionId)}/stream`, {
@@ -824,7 +775,17 @@
           }
           if (!dataRaw) continue;
           const payload = JSON.parse(dataRaw);
-          if (eventName === "token") {
+          if (eventName === "tool_start") {
+            if (state.chef) {
+              if (payload.name === "search_restaurants" || payload.name === "get_menu") {
+                state.chef.setState("checking");
+              } else if (payload.name === "place_order") {
+                state.chef.setState("sending");
+              }
+            }
+          } else if (eventName === "dishes") {
+            recordDishMeta(payload.dishes);
+          } else if (eventName === "token") {
             streamedText += payload.text || "";
             renderSafeMarkdown(assistantBody, streamedText);
           } else if (eventName === "tool_call") {
@@ -835,16 +796,44 @@
             row.appendChild(mk("div", "", `${payload.name}(${JSON.stringify(payload.arguments || {})})`));
             row.appendChild(mk("div", "muted", `${payload.is_error ? "ERROR: " : ""}${payload.result_summary} · ${payload.duration_ms}ms`));
             liveDetails.appendChild(row);
+
+            if (payload.is_error) {
+              if (BLOCKED_ERROR_CODES.has(payload.error_code)) {
+                sawDecline = true;
+                if (state.chef) state.chef.setState("declining", { message: payload.result_summary });
+              } else if (state.chef) {
+                state.chef.setState("error", { message: payload.result_summary });
+              }
+            } else if (payload.name === "add_to_cart") {
+              state.pendingCartAction = payload.action || "add";
+              const isEdit = ["swap", "update", "remove"].includes(state.pendingCartAction);
+              if (state.chef) {
+                state.chef.setState(isEdit ? "correcting" : "writing", {
+                  message: payload.result_summary,
+                });
+              }
+            }
           } else if (eventName === "cart") {
-            renderCart(payload);
+            const isEdit = ["swap", "update", "remove"].includes(state.pendingCartAction);
+            renderCart(payload, { showRemoved: isEdit });
+            state.pendingCartAction = null;
           } else if (eventName === "preview") {
             lastPreview = payload;
+            if (state.chef) {
+              if (payload.requires_high_value_confirmation) {
+                state.chef.setState("double_checking");
+              } else {
+                state.chef.setState("reading_back");
+              }
+            }
           } else if (eventName === "order") {
             appendLiveOrderCard(payload);
             renderCart(null);
             loadFavorites();
           } else if (eventName === "done") {
-            renderSafeMarkdown(assistantBody, payload.reply || streamedText);
+            if (Array.isArray(payload.dishes)) recordDishMeta(payload.dishes);
+            const finalReply = payload.reply || streamedText;
+            renderSafeMarkdown(assistantBody, finalReply);
             if (!liveTrace.length && payload.trace && payload.trace.length) {
               liveDetails.classList.remove("hidden");
               liveSummary.textContent = `Tool trace (${payload.trace.length})`;
@@ -855,13 +844,26 @@
                 liveDetails.appendChild(row);
               }
             }
-            renderPreviewCard(payload.preview || lastPreview, payload.state);
+            const activePreview = payload.preview || lastPreview;
+            renderPreviewCard(activePreview, payload.state);
+            if (state.chef && !payload.order) {
+              if (payload.state === "AWAITING_HIGH_VALUE") {
+                state.chef.setState("double_checking");
+              } else if (payload.state === "AWAITING_CONFIRM") {
+                state.chef.setState("reading_back");
+              } else if (!sawDecline && payload.state === "BROWSING" && /\?\s*$/.test(finalReply.trim())) {
+                state.chef.setState("asking");
+              } else if (!sawDecline && liveTrace.length === 0) {
+                state.chef.setState("idle");
+              }
+            }
           }
         }
       }
       el("chat-messages").scrollTop = el("chat-messages").scrollHeight;
     } catch (err) {
       assistantBody.textContent = `Error: ${err.message}`;
+      if (state.chef) state.chef.setState("error", { message: err.message });
     } finally {
       sendBtn.disabled = false;
     }
@@ -907,6 +909,24 @@
     await loadTokens();
   });
 
-  initMotionEngine();
+  // Mount shared Chef Genie head logo & stages
+  const brandSlot = el("brand-chef-logo");
+  if (brandSlot && window.ChefGenie) {
+    brandSlot.appendChild(window.ChefGenie.createHeadLogo(40));
+  }
+  if (window.ChefGenie) {
+    const authStage = el("auth-chef-stage");
+    if (authStage) {
+      state.authChef = window.ChefGenie.mount(authStage, { showNotepad: false });
+      state.authChef.setState("greeting", { immediate: true, announce: false });
+    }
+    const chatStage = el("chef-stage");
+    if (chatStage) {
+      state.chef = window.ChefGenie.mount(chatStage, { compact: true, showNotepad: true });
+      state.chef.setState("greeting", { immediate: true, announce: false });
+    }
+  }
+
+  initSpotlight();
   bootstrapSession();
 })();
