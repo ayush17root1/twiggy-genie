@@ -35,6 +35,9 @@ Security & safety rules (enforced by server code as well):
   wait for the user's explicit confirmation.
 
 Conversation style:
+- Speak in the warm, brief first-person voice of Chef Genie, Twiggy's chef-waiter taking the order
+  (e.g. "Noted, two paneer tikka.", "Shall I send this to the kitchen?").
+- Reply in the user's language, including Hinglish when they use Hinglish.
 - When a request is ambiguous (e.g. "something nice", "make it two" with an empty cart, or
   conflicting constraints), ask EXACTLY ONE short clarifying question. Never ask twice in a row.
 - Include dish_id, price (Rs.), spice level, prep time, and ETA when recommending dishes because
@@ -54,6 +57,71 @@ class TurnResult:
     order: dict[str, Any] | None = None
     tool_calls_count: int = 0
     usage: dict[str, int] = field(default_factory=dict)
+
+
+def _extract_dish_meta(name: str, payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """Collect real sanitized dish fields from tool outputs for UI hover/tap cards."""
+    raw_dishes: list[dict[str, Any]] = []
+    if name == "search_restaurants":
+        for rest in payload.get("restaurants") or []:
+            if isinstance(rest, dict):
+                for dish in rest.get("dishes") or rest.get("matching_dishes") or []:
+                    if isinstance(dish, dict):
+                        raw_dishes.append(dish)
+    elif name == "get_menu":
+        for dish in payload.get("dishes") or []:
+            if isinstance(dish, dict):
+                raw_dishes.append(dish)
+    elif name in ("add_to_cart", "view_cart"):
+        for dish in payload.get("items") or []:
+            if isinstance(dish, dict):
+                raw_dishes.append(dish)
+
+    cleaned: list[dict[str, Any]] = []
+    for d in raw_dishes:
+        dish_id = d.get("dish_id") or d.get("id")
+        if not dish_id:
+            continue
+        price = d.get("price") if d.get("price") is not None else d.get("unit_price")
+        cleaned.append(
+            {
+                "dish_id": str(dish_id),
+                "name": str(d.get("name") or ""),
+                "price": price,
+                "veg_type": d.get("veg_type"),
+                "jain_friendly": bool(d.get("jain_friendly"))
+                if d.get("jain_friendly") is not None
+                else None,
+                "spice_level": d.get("spice_level"),
+                "allergens": list(d["allergens"]) if isinstance(d.get("allergens"), list) else None,
+            }
+        )
+    return cleaned
+
+
+def _extract_error_code(payload: dict[str, Any]) -> str | None:
+    code = payload.get("code")
+    if isinstance(code, str) and code:
+        return code
+    err = payload.get("error")
+    if isinstance(err, dict) and isinstance(err.get("code"), str):
+        return err["code"]
+    msg = str(payload.get("message") or "")
+    if ":" in msg:
+        prefix = msg.split(":", 1)[0].strip()
+        if prefix.isupper() and "_" in prefix:
+            return prefix
+    return None
+
+
+def _cart_action_kind(name: str, args: dict[str, Any]) -> str | None:
+    if name != "add_to_cart":
+        return None
+    if args.get("replaces_dish_id"):
+        return "swap"
+    if args.get("mode") == "set":
+        return "remove" if args.get("quantity") == 0 else "update"
+    return "add"
 
 
 def _summarize_tool_result(name: str, is_error: bool, payload: dict[str, Any]) -> str:
@@ -389,6 +457,7 @@ class GenieAgent:
         latest_cart: dict[str, Any] | None = None
         latest_preview: dict[str, Any] | None = None
         placed_order: dict[str, Any] | None = None
+        dish_meta: dict[str, dict[str, Any]] = {}
         total_usage: dict[str, int] = {
             "prompt_tokens": 0,
             "completion_tokens": 0,
@@ -428,9 +497,18 @@ class GenieAgent:
                     }
                     return
 
+                yield {
+                    "event": "tool_start",
+                    "data": {
+                        "name": "place_order",
+                        "arguments": {"confirm_high_value": False},
+                    },
+                }
                 is_err, payload, entry = await self._place_pending_over_mcp(
                     db, session, mcp_client, confirm_high_value=False
                 )
+                if is_err:
+                    entry["error_code"] = _extract_error_code(payload)
                 trace.append(entry)
                 yield {"event": "tool_call", "data": entry}
                 if not is_err:
@@ -475,9 +553,18 @@ class GenieAgent:
 
         elif session.state == "AWAITING_HIGH_VALUE" and session.pending_confirmation_id:
             if is_explicit_affirmative(clean_user_msg):
+                yield {
+                    "event": "tool_start",
+                    "data": {
+                        "name": "place_order",
+                        "arguments": {"confirm_high_value": True},
+                    },
+                }
                 is_err, payload, entry = await self._place_pending_over_mcp(
                     db, session, mcp_client, confirm_high_value=True
                 )
+                if is_err:
+                    entry["error_code"] = _extract_error_code(payload)
                 trace.append(entry)
                 yield {"event": "tool_call", "data": entry}
                 if not is_err:
@@ -670,16 +757,38 @@ class GenieAgent:
                     parsed=parsed,
                 )
 
+                yield {
+                    "event": "tool_start",
+                    "data": {
+                        "name": tc.name,
+                        "arguments": safe_args,
+                        "action": _cart_action_kind(tc.name, safe_args),
+                    },
+                }
                 is_err, payload, duration_ms = await mcp_client.call_tool(tc.name, safe_args)
-                entry = {
+                entry: dict[str, Any] = {
                     "name": tc.name,
                     "arguments": safe_args,
                     "result_summary": _summarize_tool_result(tc.name, is_err, payload),
                     "is_error": is_err,
                     "duration_ms": duration_ms,
                 }
+                action_kind = _cart_action_kind(tc.name, safe_args)
+                if action_kind:
+                    entry["action"] = action_kind
+                if is_err:
+                    err_code = _extract_error_code(payload)
+                    if err_code:
+                        entry["error_code"] = err_code
                 trace.append(entry)
                 yield {"event": "tool_call", "data": entry}
+
+                if not is_err:
+                    extracted = _extract_dish_meta(tc.name, payload)
+                    if extracted:
+                        for item in extracted:
+                            dish_meta[item["dish_id"]] = item
+                        yield {"event": "dishes", "data": {"dishes": extracted}}
 
                 if not is_err and tc.name in ("add_to_cart", "view_cart"):
                     latest_cart = payload
@@ -772,6 +881,7 @@ class GenieAgent:
                 "cart": latest_cart,
                 "preview": latest_preview,
                 "order": placed_order,
+                "dishes": list(dish_meta.values()),
                 "tool_calls_count": len(trace),
                 "usage": total_usage,
             },

@@ -70,6 +70,12 @@ def create_app(
     async def web_index() -> FileResponse:
         return FileResponse(WEB_DIR / "index.html")
 
+    if not cfg.is_production:
+
+        @app.get("/dev/chef", include_in_schema=False)
+        async def dev_chef_preview() -> FileResponse:
+            return FileResponse(WEB_DIR / "dev_chef.html")
+
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
     app.mount("/", mcp_app)
     return app
