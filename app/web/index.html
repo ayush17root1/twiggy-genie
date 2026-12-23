@@ -3,127 +3,250 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Twiggy + Genie</title>
+  <title>Twiggy + Genie — Editorial AI Food Ordering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
+  <div class="ambient-glow" aria-hidden="true"></div>
+
+  <!-- Global cursor-following realistic food preview card -->
+  <div id="hover-preview" class="hover-preview hidden" aria-hidden="true">
+    <div class="hover-preview-media">
+      <img id="hover-preview-img" src="/static/assets/biryani.jpg" alt="" />
+    </div>
+    <div class="hover-preview-meta">
+      <span id="hover-preview-tag" class="preview-tag">House Pick</span>
+      <strong id="hover-preview-title">Dish Preview</strong>
+      <span id="hover-preview-sub" class="muted">Hover dishes to explore</span>
+    </div>
+  </div>
+
   <header class="topbar">
-    <div class="brand">Twiggy <span>+ Genie</span></div>
+    <div class="brand-group">
+      <div class="brand-mark" aria-hidden="true">T</div>
+      <div>
+        <div class="brand">Twiggy <span>+ Genie</span></div>
+        <div class="brand-sub">Safe culinary concierge · MCP powered</div>
+      </div>
+    </div>
+
+    <div id="profile-pill-bar" class="profile-pill-bar hidden"></div>
+
     <nav id="nav-bar" class="nav-bar hidden">
-      <button type="button" data-tab="chat" class="tab-btn active">Chat</button>
+      <button type="button" data-tab="chat" class="tab-btn active">Genie Studio</button>
       <button type="button" data-tab="profile" class="tab-btn">Profile &amp; Tokens</button>
       <button type="button" id="logout-btn" class="ghost-btn">Log out</button>
     </nav>
   </header>
 
   <main id="auth-view" class="auth-shell">
-    <div class="card auth-card">
-      <h1>Order safely with Genie</h1>
-      <p class="muted">AI food ordering with code-enforced diet, allergen, and confirmation guardrails.</p>
-      <div class="auth-toggle">
-        <button type="button" id="show-login-btn" class="tab-btn active">Log in</button>
-        <button type="button" id="show-signup-btn" class="tab-btn">Sign up</button>
+    <div class="auth-split">
+      <!-- Interactive parallax food showcase -->
+      <section class="hero-stage" id="hero-stage" aria-label="Featured dishes showcase">
+        <div class="hero-copy">
+          <span class="eyebrow">Code-enforced diet &amp; allergen safety</span>
+          <h1>Cravings move fast.<br /><em>Guardrails never blink.</em></h1>
+          <p class="hero-lead">
+            Move your cursor across the table to inspect our hand-illustrated dishes.
+            Order naturally in English or Hinglish with live MCP tool traces and a hard confirmation gate.
+          </p>
+          <div class="hero-stats">
+            <div class="stat-pill"><strong>120</strong><span>Kitchens</span></div>
+            <div class="stat-pill"><strong>3,000</strong><span>Safe-checked dishes</span></div>
+            <div class="stat-pill"><strong>0</strong><span>Allergen leaks</span></div>
+          </div>
+        </div>
+
+        <div class="hero-collage" id="hero-collage">
+          <figure class="float-dish dish-a" data-depth="24" data-dish="biryani">
+            <img src="/static/assets/biryani.jpg" alt="Hyderabadi saffron biryani" />
+            <figcaption><strong>Hyderabadi Biryani</strong><span>Saffron &amp; mint · Spice 4/5</span></figcaption>
+          </figure>
+          <figure class="float-dish dish-b" data-depth="-18" data-dish="kathi">
+            <img src="/static/assets/kathi-roll.jpg" alt="Crispy Kolkata kathi roll" />
+            <figcaption><strong>Kolkata Kathi Roll</strong><span>Street classic · 20 min</span></figcaption>
+          </figure>
+          <figure class="float-dish dish-c" data-depth="30" data-dish="dosa">
+            <img src="/static/assets/dosa.jpg" alt="Golden masala dosa with chutneys" />
+            <figcaption><strong>Masala Dosa</strong><span>Veg · Crispy &amp; light</span></figcaption>
+          </figure>
+          <figure class="float-dish dish-d" data-depth="-26" data-dish="paneer">
+            <img src="/static/assets/paneer-curry.jpg" alt="Paneer butter masala and garlic naan" />
+            <figcaption><strong>Paneer Makhani</strong><span>Rich gravy · Naan ready</span></figcaption>
+          </figure>
+          <figure class="float-dish dish-e" data-depth="16" data-dish="noodles">
+            <img src="/static/assets/noodles.jpg" alt="Spicy Hakka noodles and momos" />
+            <figcaption><strong>Chili Noodles &amp; Momos</strong><span>Fiery wok · Late night</span></figcaption>
+          </figure>
+          <figure class="float-dish dish-f" data-depth="-14" data-dish="chai">
+            <img src="/static/assets/dessert-chai.jpg" alt="Masala chai and gulab jamun" />
+            <figcaption><strong>Chai &amp; Gulab Jamun</strong><span>Sweet finish · Under ₹150</span></figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <!-- Auth card -->
+      <div class="card auth-card spotlight-card">
+        <div class="auth-card-head">
+          <h2>Welcome to your table</h2>
+          <p class="muted">Every cart, allergy rule, and confirmation stays bound to your account.</p>
+        </div>
+
+        <div class="auth-toggle">
+          <button type="button" id="show-login-btn" class="tab-btn active">Log in</button>
+          <button type="button" id="show-signup-btn" class="tab-btn">Sign up</button>
+        </div>
+        <div id="auth-error" class="alert hidden"></div>
+
+        <form id="login-form">
+          <label>Email <input type="email" name="email" placeholder="you@example.com" required /></label>
+          <label>Password <input type="password" name="password" placeholder="Min 8 characters" required minlength="8" /></label>
+          <button type="submit" class="primary-btn full-width">Enter Genie Studio</button>
+        </form>
+
+        <form id="signup-form" class="hidden">
+          <label>Email <input type="email" name="email" placeholder="you@example.com" required /></label>
+          <label>Password <input type="password" name="password" placeholder="Min 8 characters" required minlength="8" /></label>
+          <div class="form-row-2">
+            <label>City
+              <select name="city" id="signup-city" required></select>
+            </label>
+            <label>Diet
+              <select name="diet">
+                <option value="veg">Vegetarian</option>
+                <option value="jain">Jain</option>
+                <option value="eggetarian">Eggetarian</option>
+                <option value="nonveg">Non-veg</option>
+              </select>
+            </label>
+          </div>
+          <label>Allergens (comma-separated)
+            <input type="text" name="allergens" placeholder="peanut, dairy" />
+          </label>
+          <div class="form-row-2">
+            <label>Default budget (₹)
+              <input type="number" name="default_budget" min="0" placeholder="500" />
+            </label>
+            <label>Address
+              <input type="text" name="address" placeholder="Indiranagar" />
+            </label>
+          </div>
+          <button type="submit" class="primary-btn full-width">Create safe account</button>
+        </form>
+
+        <p class="auth-footnote">Allergen filtering relies on dataset labels and is not a medical guarantee.</p>
       </div>
-      <div id="auth-error" class="alert hidden"></div>
-
-      <form id="login-form">
-        <label>Email <input type="email" name="email" required /></label>
-        <label>Password <input type="password" name="password" required minlength="8" /></label>
-        <button type="submit" class="primary-btn">Log in</button>
-      </form>
-
-      <form id="signup-form" class="hidden">
-        <label>Email <input type="email" name="email" required /></label>
-        <label>Password <input type="password" name="password" required minlength="8" /></label>
-        <label>City
-          <select name="city" id="signup-city" required></select>
-        </label>
-        <label>Diet
-          <select name="diet">
-            <option value="veg">Vegetarian</option>
-            <option value="jain">Jain</option>
-            <option value="eggetarian">Eggetarian</option>
-            <option value="nonveg">Non-veg</option>
-          </select>
-        </label>
-        <label>Allergens (comma-separated)
-          <input type="text" name="allergens" placeholder="peanut, dairy" />
-        </label>
-        <label>Default budget (₹)
-          <input type="number" name="default_budget" min="0" placeholder="500" />
-        </label>
-        <label>Address
-          <input type="text" name="address" placeholder="Indiranagar, Bengaluru" />
-        </label>
-        <button type="submit" class="primary-btn">Create account</button>
-      </form>
     </div>
   </main>
 
   <main id="app-view" class="app-shell hidden">
-    <section id="tab-chat" class="chat-layout">
-      <div class="card chat-panel">
-        <div class="panel-head">
-          <h2>Genie Chat</h2>
-          <button type="button" id="new-chat-btn" class="ghost-btn">New chat</button>
+    <section id="tab-chat" class="chat-workspace">
+      <!-- Interactive movable Craving Deck -->
+      <section class="craving-deck" aria-label="Interactive dish cravings">
+        <div class="deck-head">
+          <div>
+            <h2>Move &amp; Explore Cravings</h2>
+            <p class="muted">Hover any illustrated dish to tilt &amp; inspect — click to ask Genie.</p>
+          </div>
+          <div id="favorites-bar" class="favorites-bar hidden"></div>
         </div>
-        <div id="favorites-bar" class="favorites-bar hidden"></div>
-        <div id="chat-messages" class="chat-messages"></div>
-        <div id="preview-card" class="preview-card hidden"></div>
-        <form id="chat-form" class="chat-input-row">
-          <input
-            type="text"
-            id="chat-input"
-            placeholder="Try: spicy veg under ₹300 in 30 min, no peanuts"
-            autocomplete="off"
-            required
-          />
-          <button type="submit" class="primary-btn" id="send-btn">Send</button>
-        </form>
-      </div>
+        <div id="craving-rail" class="craving-rail"></div>
+      </section>
 
-      <aside class="side-stack">
-        <div class="card">
-          <h2>Live Cart</h2>
-          <div id="cart-panel" class="muted">Cart is empty.</div>
+      <div class="chat-layout">
+        <div class="card chat-panel spotlight-card">
+          <div class="panel-head">
+            <div class="panel-title-wrap">
+              <span class="live-dot" aria-hidden="true"></span>
+              <div>
+                <h2>Genie Concierge</h2>
+                <div class="muted small-text">English &amp; Hinglish · waits for your explicit “yes” before ordering</div>
+              </div>
+            </div>
+            <div class="panel-actions">
+              <button type="button" id="toggle-trace-btn" class="ghost-btn trace-toggle-btn" title="Show or hide developer MCP tool trace">Dev trace: Off</button>
+              <button type="button" id="new-chat-btn" class="ghost-btn">New chat</button>
+            </div>
+          </div>
+
+          <div id="chat-messages" class="chat-messages"></div>
+          <div id="preview-card" class="preview-card hidden"></div>
+
+          <form id="chat-form" class="chat-input-row">
+            <input
+              type="text"
+              id="chat-input"
+              placeholder="Try: kuch sasta khilao, or spicy veg under ₹300 in 30 min"
+              autocomplete="off"
+              required
+            />
+            <button type="submit" class="primary-btn" id="send-btn">Send</button>
+          </form>
         </div>
-        <div class="card">
-          <h2>Active Order</h2>
-          <div id="order-panel" class="muted">No active order yet.</div>
-        </div>
-      </aside>
+
+        <aside class="side-stack">
+          <div class="card cart-shell spotlight-card" id="cart-shell">
+            <div class="side-head">
+              <h2>Live Cart</h2>
+              <span id="cart-count-badge" class="count-badge hidden">0</span>
+            </div>
+            <div id="cart-panel" class="muted">Cart is empty. Hover dishes to explore!</div>
+          </div>
+
+          <div class="card order-shell spotlight-card">
+            <div class="side-head">
+              <h2>Active Order</h2>
+              <span class="order-live-tag">LIVE SSE</span>
+            </div>
+            <div id="order-panel" class="muted">No active order yet.</div>
+          </div>
+
+          <div class="card tip-card">
+            <div class="tip-title">Try saying…</div>
+            <div class="quick-prompts" id="quick-prompts"></div>
+          </div>
+        </aside>
+      </div>
     </section>
 
     <section id="tab-profile" class="profile-layout hidden">
-      <div class="card">
+      <div class="card spotlight-card">
         <h2>Profile &amp; Safety Preferences</h2>
+        <p class="muted">Changes apply immediately across Genie, REST, and MCP clients.</p>
         <div id="profile-msg" class="alert ok hidden"></div>
         <form id="profile-form">
-          <label>City
-            <select name="city" id="profile-city" required></select>
-          </label>
-          <label>Diet
-            <select name="diet" id="profile-diet">
-              <option value="veg">Vegetarian</option>
-              <option value="jain">Jain</option>
-              <option value="eggetarian">Eggetarian</option>
-              <option value="nonveg">Non-veg</option>
-            </select>
-          </label>
+          <div class="form-row-2">
+            <label>City
+              <select name="city" id="profile-city" required></select>
+            </label>
+            <label>Diet
+              <select name="diet" id="profile-diet">
+                <option value="veg">Vegetarian</option>
+                <option value="jain">Jain</option>
+                <option value="eggetarian">Eggetarian</option>
+                <option value="nonveg">Non-veg</option>
+              </select>
+            </label>
+          </div>
           <label>Allergens (comma-separated)
-            <input type="text" name="allergens" id="profile-allergens" />
+            <input type="text" name="allergens" id="profile-allergens" placeholder="peanut, dairy" />
           </label>
-          <label>Default budget (₹)
-            <input type="number" name="default_budget" id="profile-budget" min="0" />
-          </label>
-          <label>Address
-            <input type="text" name="address" id="profile-address" />
-          </label>
+          <div class="form-row-2">
+            <label>Default budget (₹)
+              <input type="number" name="default_budget" id="profile-budget" min="0" />
+            </label>
+            <label>Address
+              <input type="text" name="address" id="profile-address" />
+            </label>
+          </div>
           <button type="submit" class="primary-btn">Save profile</button>
         </form>
       </div>
 
-      <div class="card">
+      <div class="card spotlight-card">
         <h2>MCP Bearer Tokens</h2>
         <p class="muted">Connect Cursor, Claude Desktop, or MCP Inspector to <code>/mcp</code>.</p>
         <form id="token-form" class="inline-form">
