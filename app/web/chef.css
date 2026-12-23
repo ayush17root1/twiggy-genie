@@ -39,8 +39,89 @@
   display: grid;
   place-items: center;
   height: 182px;
+  cursor: pointer;
+  border-radius: 16px;
+  outline: none;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background 0.22s ease;
+}
+.chef-figure-wrap:hover {
+  background: rgba(230, 81, 30, 0.06);
+}
+.chef-figure-wrap:focus-visible {
+  box-shadow: 0 0 0 3px rgba(230, 81, 30, 0.28);
 }
 .chef-stage-compact .chef-figure-wrap { height: 146px; }
+
+.chef-sound-btn {
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 0.16rem 0.52rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+.chef-sound-btn:hover { color: var(--text); border-color: var(--border-strong); }
+.chef-sound-btn.is-on { color: var(--cardamom); border-color: rgba(27, 107, 69, 0.28); background: var(--cardamom-bg); }
+
+/* ================= HOVER & TOUCH PLAYFUL REACTIONS ================= */
+@keyframes cgHatPop {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  35% { transform: translateY(-9px) rotate(-10deg); }
+  70% { transform: translateY(-3px) rotate(6deg); }
+}
+@keyframes cgHappyBounce {
+  0%, 100% { transform: translateY(0) scale(1); }
+  30% { transform: translateY(-10px) scale(1.04); }
+  60% { transform: translateY(1px) scale(0.98); }
+  80% { transform: translateY(-4px) scale(1.01); }
+}
+@keyframes cgPerkTilt {
+  0%, 100% { transform: rotate(0deg); }
+  40% { transform: rotate(-6deg) translateY(-2px); }
+  75% { transform: rotate(4deg); }
+}
+
+.chef-stage[data-react="peek"] .cg-hat {
+  transform: translateY(-4px) rotate(-6deg);
+}
+.chef-stage[data-react="peek"] .cg-brows {
+  transform: translateY(-3px);
+}
+.chef-stage[data-react="peek"] .cg-head {
+  animation: cgPerkTilt 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chef-stage[data-react="bell"] .cg-body-root {
+  animation: cgHappyBounce 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.chef-stage[data-react="bell"] .cg-prop-bell {
+  opacity: 1;
+  transform-origin: 184px 96px;
+  animation: cgBellRing 0.48s ease-in-out 2;
+}
+.chef-stage[data-react="bell"] .cg-hat {
+  animation: cgHatPop 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chef-stage[data-react="wave"] .cg-left-shoulder { transform: rotate(38deg); }
+.chef-stage[data-react="wave"] .cg-left-elbow { animation: cgWave 0.42s ease-in-out 3; }
+.chef-stage[data-react="wave"] .cg-head { transform: rotate(-5deg); }
+
+.chef-stage[data-react="boop"] .cg-body-root {
+  animation: cgHappyBounce 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.chef-stage[data-react="boop"] .cg-hat {
+  animation: cgHatPop 0.58s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.chef-stage[data-react="boop"] .cg-brows { transform: translateY(-5px); }
+
+.chef-stage[data-react="salute"] .cg-arm-shoulder { transform: rotate(-64deg); }
+.chef-stage[data-react="salute"] .cg-arm-elbow { transform: rotate(-28deg); }
+.chef-stage[data-react="salute"] .cg-pencil { animation: cgPencilTap 0.5s ease-in-out 2; }
+.chef-stage[data-react="salute"] .cg-head { transform: rotate(5deg); }
 
 .chef-svg {
   width: 100%;

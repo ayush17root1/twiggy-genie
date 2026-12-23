@@ -354,6 +354,84 @@
     return svg;
   }
 
+  /* Built-in Web Audio API kitchen sound synth (ZERO remote audio files or CDN) */
+  const SOUND_KEY = "twiggy_chef_sound";
+  let audioCtx = null;
+  let lastHoverSoundAt = 0;
+  let soundEnabled = true;
+  try {
+    const saved = window.localStorage.getItem(SOUND_KEY);
+    if (saved === "off") soundEnabled = false;
+  } catch (_e) {
+    /* ignore storage errors */
+  }
+
+  function ensureAudio() {
+    if (!soundEnabled) return null;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    if (!audioCtx) audioCtx = new Ctx();
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function unlockAudioOnce() {
+    ensureAudio();
+  }
+  document.addEventListener("pointerdown", unlockAudioOnce, { once: true, passive: true });
+  document.addEventListener("keydown", unlockAudioOnce, { once: true, passive: true });
+
+  function playTone(ctx, freq, startOffset, duration, gainPeak, type = "sine", endFreq = null) {
+    const now = ctx.currentTime + startOffset;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq !== null) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
+    }
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  function playChefSound(kind) {
+    const ctx = ensureAudio();
+    if (!ctx || ctx.state !== "running") return;
+    if (kind === "hover") {
+      const now = Date.now();
+      if (now - lastHoverSoundAt < 850) return;
+      lastHoverSoundAt = now;
+      playTone(ctx, 523.25, 0, 0.14, 0.055, "triangle", 659.25);
+    } else if (kind === "bell") {
+      // Crisp metallic service bell "ding!"
+      playTone(ctx, 1567.98, 0, 0.65, 0.08, "sine");
+      playTone(ctx, 3135.96, 0, 0.42, 0.035, "sine");
+      playTone(ctx, 4280.0, 0, 0.25, 0.018, "triangle");
+    } else if (kind === "wave") {
+      playTone(ctx, 523.25, 0, 0.16, 0.065, "triangle");
+      playTone(ctx, 659.25, 0.12, 0.22, 0.07, "triangle");
+    } else if (kind === "boop") {
+      playTone(ctx, 320, 0, 0.18, 0.085, "sine", 680);
+    } else if (kind === "salute") {
+      playTone(ctx, 880, 0, 0.07, 0.06, "triangle");
+      playTone(ctx, 1174.66, 0.09, 0.11, 0.065, "triangle");
+    }
+  }
+
+  const TOUCH_REACTIONS = [
+    { name: "bell", sound: "bell", text: "Ding! At your service — craving something tasty?" },
+    { name: "wave", sound: "wave", text: "Namaste! Tell me what's on your mind today." },
+    { name: "boop", sound: "boop", text: "Ooh, careful — my toque is ticklish!" },
+    { name: "salute", sound: "salute", text: "Pencil ready! Just name the dish." },
+  ];
+
   function createController(container, options = {}) {
     clear(container);
     container.classList.add("chef-stage");
@@ -365,15 +443,43 @@
     liveRegion.setAttribute("aria-live", "polite");
 
     const figWrap = h("div", "chef-figure-wrap");
+    figWrap.tabIndex = 0;
+    figWrap.setAttribute("role", "button");
+    figWrap.setAttribute("aria-label", "Interact with Chef Genie");
+    figWrap.title = "Hover or tap Chef Genie!";
     const svg = buildChefSvg();
     figWrap.appendChild(svg);
 
     const desk = h("div", "chef-desk");
     const speechRow = h("div", "chef-speech-row");
+    const leftMeta = h("div", "");
+    leftMeta.style.display = "flex";
+    leftMeta.style.alignItems = "center";
+    leftMeta.style.gap = "0.45rem";
     const statePill = h("span", "chef-state-pill", STATE_LABELS.greeting);
     const orderBadge = h("span", "chef-order-badge hidden");
-    speechRow.appendChild(statePill);
-    speechRow.appendChild(orderBadge);
+    leftMeta.appendChild(statePill);
+    leftMeta.appendChild(orderBadge);
+
+    const soundBtn = h("button", soundEnabled ? "chef-sound-btn is-on" : "chef-sound-btn", soundEnabled ? "Sound: On" : "Sound: Off");
+    soundBtn.type = "button";
+    soundBtn.setAttribute("aria-pressed", String(soundEnabled));
+    soundBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      soundEnabled = !soundEnabled;
+      try {
+        window.localStorage.setItem(SOUND_KEY, soundEnabled ? "on" : "off");
+      } catch (_e) {
+        /* ignore storage errors */
+      }
+      soundBtn.classList.toggle("is-on", soundEnabled);
+      soundBtn.textContent = soundEnabled ? "Sound: On" : "Sound: Off";
+      soundBtn.setAttribute("aria-pressed", String(soundEnabled));
+      if (soundEnabled) playChefSound("wave");
+    });
+
+    speechRow.appendChild(leftMeta);
+    speechRow.appendChild(soundBtn);
 
     const statusText = h("div", "chef-status-text", DEFAULT_LINES.greeting);
 
@@ -417,6 +523,59 @@
     let timer = null;
     let lastCartSnapshot = new Map();
 
+    // Cosmetic hover & touch reactions (NEVER alter cart, notepad, or safety rules)
+    let reactTimer = null;
+    let reactIdx = 0;
+    let lastRealMsg = DEFAULT_LINES.greeting;
+
+    function triggerReaction(reactName, soundKind, tempText, durationMs = 1100) {
+      if (reactTimer) {
+        clearTimeout(reactTimer);
+        reactTimer = null;
+      }
+      container.setAttribute("data-react", reactName);
+      playChefSound(soundKind);
+      if (tempText) {
+        statusText.textContent = tempText;
+        liveRegion.textContent = tempText;
+      }
+      reactTimer = setTimeout(() => {
+        reactTimer = null;
+        container.removeAttribute("data-react");
+        if (tempText) statusText.textContent = lastRealMsg;
+      }, durationMs);
+    }
+
+    figWrap.addEventListener("pointerenter", () => {
+      if (reactTimer) return;
+      const hint = ["idle", "greeting"].includes(currentState)
+        ? "Ooh, need a dish idea? Tap me!"
+        : null;
+      triggerReaction("peek", "hover", hint, 680);
+    });
+    figWrap.addEventListener("pointerleave", () => {
+      if (container.getAttribute("data-react") === "peek") {
+        if (reactTimer) {
+          clearTimeout(reactTimer);
+          reactTimer = null;
+        }
+        container.removeAttribute("data-react");
+        statusText.textContent = lastRealMsg;
+      }
+    });
+    const handleTap = () => {
+      const r = TOUCH_REACTIONS[reactIdx % TOUCH_REACTIONS.length];
+      reactIdx += 1;
+      triggerReaction(r.name, r.sound, r.text, 1450);
+    };
+    figWrap.addEventListener("click", handleTap);
+    figWrap.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        handleTap();
+      }
+    });
+
     function applyPose(name, data = {}) {
       const safeName = STATES.includes(name) ? name : "idle";
       currentState = safeName;
@@ -446,6 +605,7 @@
           msg = DEFAULT_LINES[safeName] || "";
         }
       }
+      lastRealMsg = msg;
       statusText.textContent = msg;
 
       if (data.orderId) {
