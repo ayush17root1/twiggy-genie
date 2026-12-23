@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Dataset-verified bounds (docs/DATA_NOTES.md)
@@ -93,6 +94,26 @@ class Settings(BaseSettings):
     openrouter_api_key: str = ""
     openrouter_model: str = "meta-llama/llama-3.3-70b-instruct:free"
     genie_max_tool_calls: int = 8
+
+    @field_validator(
+        "app_env",
+        "public_url",
+        "session_secret",
+        "llm_provider",
+        "llm_model",
+        "llm_api_key",
+        "llm_base_url",
+        "gemini_api_key",
+        "gemini_model",
+        "groq_api_key",
+        "groq_model",
+        "openrouter_api_key",
+        "openrouter_model",
+        mode="before",
+    )
+    @classmethod
+    def _strip_whitespace(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
     @property
     def async_database_url(self) -> str:

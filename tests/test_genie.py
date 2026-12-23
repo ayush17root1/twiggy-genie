@@ -460,3 +460,32 @@ async def test_genie_confirmation_high_value_malicious_model_and_routes(
     finally:
         server.stop()
         await engine.dispose()
+
+
+def test_provider_and_settings_strip_secret_whitespace() -> None:
+    from app.genie.providers import OpenAICompatibleProvider
+
+    cfg = Settings(
+        app_env=" production \n",
+        public_url="https://example.com\r\n",
+        session_secret="super-secret\r\n",
+        gemini_api_key="test-key-value\n",
+        gemini_model="gemini-3.5-flash-lite \n",
+    )
+    assert cfg.app_env == "production"
+    assert cfg.public_url == "https://example.com"
+    assert cfg.session_secret == "super-secret"
+    assert cfg.gemini_api_key == "test-key-value"
+    assert cfg.gemini_model == "gemini-3.5-flash-lite"
+
+    provider = OpenAICompatibleProvider(
+        provider_name="gemini",
+        api_key="  padded-key\r\n",
+        model="gemini-3.5-flash-lite\n",
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai/\n",
+    )
+    assert provider.model == "gemini-3.5-flash-lite"
+    assert provider._client.api_key == "padded-key"  # noqa: SLF001
+    assert str(provider._client.base_url).rstrip("/") == (  # noqa: SLF001
+        "https://generativelanguage.googleapis.com/v1beta/openai"
+    )

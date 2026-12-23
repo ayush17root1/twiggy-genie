@@ -127,11 +127,11 @@ class OpenAICompatibleProvider:
         max_retries: int = 2,
     ) -> None:
         self.provider_name = provider_name
-        self.model = model
+        self.model = model.strip()
         self.max_retries = max_retries
         self._client = AsyncOpenAI(
-            api_key=api_key,
-            base_url=base_url,
+            api_key=api_key.strip(),
+            base_url=base_url.strip(),
             max_retries=0,  # Handle 429/backoff explicitly so fallback triggers fast.
             timeout=45.0,
         )
