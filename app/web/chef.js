@@ -1,5 +1,6 @@
-/* Chef Genie — original inline SVG chef-waiter with nested writing-arm joints,
- * pose queue, real cart-bound lined HTML notepad, and accessible live region.
+/* Chef Genie — refined editorial chef-waiter SVG with nested writing-arm joints,
+ * compliment/harsh-tone emotional reactions, pose queue, real cart-bound lined HTML notepad,
+ * Web Audio kitchen sounds, and accessible live region.
  *
  * SECURITY: Builds every SVG and HTML node via createElementNS / createElement + textContent.
  * NEVER uses innerHTML, outerHTML, or document.write.
@@ -25,6 +26,8 @@
     "tracking",
     "cancelled",
     "error",
+    "happy",
+    "scared",
   ];
 
   const STATE_LABELS = {
@@ -32,8 +35,8 @@
     idle: "At your service",
     listening: "Listening",
     checking: "Checking kitchen",
-    writing: "Writing order",
-    correcting: "Updating note",
+    writing: "Taking order",
+    correcting: "Updating slip",
     declining: "Safety block",
     asking: "Clarifying",
     reading_back: "Reading back",
@@ -43,34 +46,55 @@
     tracking: "Tracking",
     cancelled: "Cancelled",
     error: "Oops",
+    happy: "Appreciated",
+    scared: "Whoa, easy!",
   };
 
   const DEFAULT_LINES = {
-    greeting: "What can I get you today?",
-    idle: "Ready whenever you are.",
-    listening: "Got you — taking that down...",
-    checking: "Flipping through safe kitchens...",
-    writing: "Noted on your order slip.",
-    correcting: "Updated your slip cleanly.",
-    declining: "Can't add that — keeping you safe.",
-    asking: "One quick question before I write it down.",
-    reading_back: "Here's your slip — shall I send it to the kitchen?",
-    double_checking: "This is above ₹2,000. Confirm one more time?",
-    sending: "Tearing off your ticket and ringing the bell!",
-    confirmed: "Sent to the kitchen! Thumbs up.",
+    greeting: "Good evening. What may I prepare for you today?",
+    idle: "Standing by at your table.",
+    listening: "Listening carefully — go right ahead.",
+    checking: "Reviewing safe kitchens and live menus…",
+    writing: "Noting that neatly on your order slip.",
+    correcting: "Crossing out the old line and updating your slip.",
+    declining: "Cannot add that — keeping your rules intact.",
+    asking: "One quick detail before I write it down.",
+    reading_back: "Here is your slip. Shall I send it to the kitchen?",
+    double_checking: "This total exceeds ₹2,000. Please confirm once more.",
+    sending: "Tearing the ticket and ringing the kitchen bell.",
+    confirmed: "Ticket sent! The kitchen is on it.",
     tracking: "Keeping an eye on your order.",
-    cancelled: "Ticket crossed out. Let's adjust it.",
-    error: "Sorry — hit a tiny snag in the kitchen.",
+    cancelled: "Order slip crossed out. Tell me what to adjust.",
+    error: "Apologies — we hit a snag in the kitchen.",
+    happy: "Thank you kindly! Always a pleasure serving you.",
+    scared: "Easy there! Apologies — tell me how to make it right.",
   };
 
   const TRACKING_LINES = {
-    PLACED: "Ticket is in the kitchen queue.",
-    ACCEPTED: "Chef accepted your order!",
-    PREPARING: "Tossing your dishes fresh on the flame.",
-    OUT_FOR_DELIVERY: "Rider is on the way — waving them off!",
-    DELIVERED: "Served hot! Enjoy your meal.",
+    PLACED: "Ticket received in the kitchen queue.",
+    ACCEPTED: "Chef accepted your order.",
+    PREPARING: "Finishing your dishes on the flame.",
+    OUT_FOR_DELIVERY: "Handed off to your rider — on the way.",
+    DELIVERED: "Served warm. Enjoy your meal!",
     CANCELLED: "This order was cancelled.",
   };
+
+  /* Lightweight client-side tone detection strictly for cosmetic facial reactions */
+  const COMPLIMENT_RE =
+    /\b(thank(s|\s+you)|awesome|amazing|great|good\s+(job|bot|chef|work)|nice|love(\s+it|\s+this|\s+you)?|brilliant|perfect|best|superb|well\s+done|chef'?s?\s*kiss|shukriya|dhanyawad|badhiya|mast|shabash|zabardast|kamaal)\b/i;
+  const HARSH_RE =
+    /\b(stupid|idiot|dumb|useless|worst|terrible|horrible|trash|garbage|pathetic|hate|shut\s*up|wtf|bakwas|bekar|pagal|ghatiya|badtameez|gussa|angry|furious|ridiculous)\b/i;
+
+  function detectTone(text) {
+    const clean = String(text || "").trim();
+    if (!clean) return null;
+    if (HARSH_RE.test(clean)) return "scared";
+    const letters = clean.replace(/[^A-Za-z]/g, "");
+    const upperRatio = letters.length >= 6 ? clean.replace(/[^A-Z]/g, "").length / letters.length : 0;
+    if (upperRatio > 0.72 && (clean.includes("!") || letters.length >= 8)) return "scared";
+    if (COMPLIMENT_RE.test(clean)) return "happy";
+    return null;
+  }
 
   function s(tag, attrs = {}, parent = null) {
     const node = document.createElementNS(SVG_NS, tag);
@@ -92,52 +116,45 @@
     while (node.firstChild) node.removeChild(node.firstChild);
   }
 
-  /* Reusable small chef-head emblem made from the exact same Chef Genie character */
+  /* Refined reusable chef-head emblem (editorial proportions) */
   function createHeadLogo(size = 34, className = "chef-head-logo") {
     const wrap = h("span", className);
     wrap.setAttribute("aria-hidden", "true");
     const svg = s("svg", {
-      viewBox: "56 18 108 102",
+      viewBox: "62 12 96 96",
       width: size,
       height: size,
     });
-    // Pleated original toque hat
+    // Tailored pleated toque
     s("path", {
-      d: "M78 62 C64 56, 66 36, 84 36 C88 22, 132 22, 136 36 C154 36, 156 56, 142 62 Z",
-      fill: "#FFFDF9",
-      stroke: "#1C1613",
-      "stroke-width": 4,
-      "stroke-linejoin": "round",
+      d: "M82 54 C69 49, 71 27, 88 26 C92 15, 128 15, 132 26 C149 27, 151 49, 138 54 Z",
+      fill: "#FFFDF9", stroke: "#1C1613", "stroke-width": 3.4, "stroke-linejoin": "round",
     }, svg);
     s("rect", {
-      x: 78, y: 58, width: 64, height: 14, rx: 5,
-      fill: "#F2EBE1", stroke: "#1C1613", "stroke-width": 3.5,
+      x: 82, y: 49, width: 56, height: 11, rx: 3,
+      fill: "#F2EBE1", stroke: "#1C1613", "stroke-width": 3,
     }, svg);
-    s("line", { x1: 96, y1: 36, x2: 96, y2: 54, stroke: "#E6D9C7", "stroke-width": 3, "stroke-linecap": "round" }, svg);
-    s("line", { x1: 110, y1: 32, x2: 110, y2: 54, stroke: "#E6D9C7", "stroke-width": 3, "stroke-linecap": "round" }, svg);
-    s("line", { x1: 124, y1: 36, x2: 124, y2: 54, stroke: "#E6D9C7", "stroke-width": 3, "stroke-linecap": "round" }, svg);
-    // Warm face
-    s("circle", {
-      cx: 110, cy: 90, r: 28,
-      fill: "#F1C7A8", stroke: "#1C1613", "stroke-width": 3.5,
-    }, svg);
-    // Saffron ears
-    s("circle", { cx: 81, cy: 90, r: 6, fill: "#F1C7A8", stroke: "#1C1613", "stroke-width": 3 }, svg);
-    s("circle", { cx: 139, cy: 90, r: 6, fill: "#F1C7A8", stroke: "#1C1613", "stroke-width": 3 }, svg);
-    // Friendly eyes
-    s("circle", { cx: 100, cy: 86, r: 3.4, fill: "#1C1613" }, svg);
-    s("circle", { cx: 120, cy: 86, r: 3.4, fill: "#1C1613" }, svg);
-    // Subtle cheek warmth
-    s("ellipse", { cx: 92, cy: 95, rx: 4.5, ry: 2.6, fill: "#F29C84", opacity: 0.6 }, svg);
-    s("ellipse", { cx: 128, cy: 95, rx: 4.5, ry: 2.6, fill: "#F29C84", opacity: 0.6 }, svg);
-    // Signature handlebar mustache & smile
+    s("line", { x1: 98, y1: 27, x2: 98, y2: 46, stroke: "#DED2C1", "stroke-width": 2.4, "stroke-linecap": "round" }, svg);
+    s("line", { x1: 110, y1: 24, x2: 110, y2: 46, stroke: "#DED2C1", "stroke-width": 2.4, "stroke-linecap": "round" }, svg);
+    s("line", { x1: 122, y1: 27, x2: 122, y2: 46, stroke: "#DED2C1", "stroke-width": 2.4, "stroke-linecap": "round" }, svg);
+    // Sculpted face & subtle jaw
     s("path", {
-      d: "M110 96 C103 93, 95 96, 94 102 C100 102, 106 100, 110 99 C114 100, 120 102, 126 102 C125 96, 117 93, 110 96 Z",
+      d: "M86 60 H134 V78 C134 94, 123 102, 110 102 C97 102, 86 94, 86 78 Z",
+      fill: "#ECC09D", stroke: "#1C1613", "stroke-width": 3, "stroke-linejoin": "round",
+    }, svg);
+    // Clean eyes & brows
+    s("path", { d: "M94 71 Q100 68 105 71", fill: "none", stroke: "#1C1613", "stroke-width": 2.2, "stroke-linecap": "round" }, svg);
+    s("path", { d: "M115 71 Q120 68 126 71", fill: "none", stroke: "#1C1613", "stroke-width": 2.2, "stroke-linecap": "round" }, svg);
+    s("circle", { cx: 100, cy: 76, r: 2.5, fill: "#1C1613" }, svg);
+    s("circle", { cx: 120, cy: 76, r: 2.5, fill: "#1C1613" }, svg);
+    // Neat mustache & warm smile
+    s("path", {
+      d: "M110 85 C103 82, 95 85, 95 90 C101 90, 106 88, 110 87 C114 88, 119 90, 125 90 C125 85, 117 82, 110 85 Z",
       fill: "#1C1613",
     }, svg);
     s("path", {
-      d: "M103 106 Q110 112 117 106",
-      fill: "none", stroke: "#1C1613", "stroke-width": 2.8, "stroke-linecap": "round",
+      d: "M104 94 Q110 98 116 94",
+      fill: "none", stroke: "#1C1613", "stroke-width": 2.2, "stroke-linecap": "round",
     }, svg);
     wrap.appendChild(svg);
     return wrap;
@@ -147,209 +164,245 @@
     return createHeadLogo(size, "chef-avatar");
   }
 
-  /* Full Chef Genie character SVG with strictly nested writing-arm joints */
+  /* Sleek editorial full-figure Chef Genie SVG with strictly nested writing-arm joints */
   function buildChefSvg() {
     const svg = s("svg", {
       class: "chef-svg",
-      viewBox: "0 0 220 232",
+      viewBox: "0 0 220 242",
       "aria-hidden": "true",
       focusable: "false",
     });
 
-    // Ground shadow
-    s("ellipse", { cx: 110, cy: 214, rx: 56, ry: 9, fill: "rgba(28,22,19,0.08)" }, svg);
+    // Subtle soft elliptical shadow
+    s("ellipse", { cx: 110, cy: 228, rx: 52, ry: 7.5, fill: "rgba(28,22,19,0.09)" }, svg);
 
-    const bodyRoot = s("g", { class: "cg-joint cg-body-root", "style": "transform-origin:110px 210px" }, svg);
+    const bodyRoot = s("g", { class: "cg-joint cg-body-root", style: "transform-origin:110px 222px" }, svg);
 
-    // Legs / trousers
-    s("rect", { x: 86, y: 188, width: 18, height: 24, rx: 7, fill: "#2B2420", stroke: "#1C1613", "stroke-width": 3 }, bodyRoot);
-    s("rect", { x: 116, y: 188, width: 18, height: 24, rx: 7, fill: "#2B2420", stroke: "#1C1613", "stroke-width": 3 }, bodyRoot);
+    // Tailored dark trousers & polished shoes
+    s("path", { d: "M90 190 L88 220 H105 L108 190 Z", fill: "#221D1A", stroke: "#1C1613", "stroke-width": 2.6, "stroke-linejoin": "round" }, bodyRoot);
+    s("path", { d: "M112 190 L115 220 H132 L130 190 Z", fill: "#221D1A", stroke: "#1C1613", "stroke-width": 2.6, "stroke-linejoin": "round" }, bodyRoot);
+    s("ellipse", { cx: 94, cy: 222, rx: 11, ry: 4.5, fill: "#1C1613" }, bodyRoot);
+    s("ellipse", { cx: 126, cy: 222, rx: 11, ry: 4.5, fill: "#1C1613" }, bodyRoot);
 
-    // Torso (cream chef coat + saffron apron)
+    // Tailored double-breasted chef jacket & long bistro apron
     const torso = s("g", { class: "cg-torso" }, bodyRoot);
     s("path", {
-      d: "M76 126 Q110 114 144 126 L148 192 Q110 202 72 192 Z",
-      fill: "#FFFDF9", stroke: "#1C1613", "stroke-width": 3.2, "stroke-linejoin": "round",
+      d: "M74 118 Q110 106 146 118 L142 178 Q110 184 78 178 Z",
+      fill: "#FFFDF9", stroke: "#1C1613", "stroke-width": 2.8, "stroke-linejoin": "round",
     }, torso);
-    // Double-breasted buttons
-    s("circle", { cx: 100, cy: 146, r: 2.5, fill: "#1C1613" }, torso);
-    s("circle", { cx: 120, cy: 146, r: 2.5, fill: "#1C1613" }, torso);
-    // Apron front
-    s("path", {
-      d: "M82 158 L138 158 L142 195 Q110 203 78 195 Z",
-      fill: "#E6511E", stroke: "#1C1613", "stroke-width": 3, "stroke-linejoin": "round",
-    }, torso);
-    // Apron pocket & waist tie
-    s("rect", { x: 96, y: 170, width: 28, height: 15, rx: 5, fill: "#C43F12", stroke: "#1C1613", "stroke-width": 2.2 }, torso);
-    s("path", { d: "M76 158 Q110 164 144 158", fill: "none", stroke: "#1C1613", "stroke-width": 3.5, "stroke-linecap": "round" }, torso);
-    // Warm saffron neckerchief
-    s("path", {
-      d: "M90 120 Q110 132 130 120 L118 138 L110 132 L102 138 Z",
-      fill: "#D99216", stroke: "#1C1613", "stroke-width": 2.5, "stroke-linejoin": "round",
-    }, torso);
+    // Crisp collar lapel V-seam
+    s("path", { d: "M92 114 L110 144 L128 114", fill: "none", stroke: "#1C1613", "stroke-width": 2.2, "stroke-linejoin": "round" }, torso);
+    // Refined saffron cravat / neckerchief
+    s("path", { d: "M98 114 L110 132 L122 114 Z", fill: "#E6511E", stroke: "#1C1613", "stroke-width": 2 }, torso);
+    // Tailored brass buttons
+    for (const [cx, cy] of [[101, 138], [119, 138], [101, 150], [119, 150]]) {
+      s("circle", { cx, cy, r: 2.3, fill: "#D99216", stroke: "#1C1613", "stroke-width": 1.1 }, torso);
+    }
+    // Pocket square accent
+    s("polygon", { points: "126,133 135,133 134,127 129,129", fill: "#1B6B45" }, torso);
+    s("line", { x1: 124, y1: 134, x2: 136, y2: 134, stroke: "#1C1613", "stroke-width": 1.8, "stroke-linecap": "round" }, torso);
 
-    // ===== LEFT SERVING ARM (shoulder -> elbow with crisp outer outline matching right arm) =====
+    // Long charcoal bistro waist apron
+    s("path", {
+      d: "M80 158 H140 L143 206 Q110 212 77 206 Z",
+      fill: "#2A231F", stroke: "#1C1613", "stroke-width": 2.6, "stroke-linejoin": "round",
+    }, torso);
+    // Saffron apron waistband & stitching
+    s("rect", { x: 78, y: 155, width: 64, height: 7, rx: 3, fill: "#E6511E", stroke: "#1C1613", "stroke-width": 2 }, torso);
+    s("rect", { x: 96, y: 171, width: 28, height: 17, rx: 3, fill: "#1C1613", opacity: 0.42 }, torso);
+    s("line", { x1: 98, y1: 175, x2: 122, y2: 175, stroke: "#D99216", "stroke-width": 1.6, "stroke-linecap": "round", opacity: 0.8 }, torso);
+
+    // Neck
+    s("rect", { x: 102, y: 100, width: 16, height: 16, rx: 5, fill: "#E3B38F", stroke: "#1C1613", "stroke-width": 2.2 }, bodyRoot);
+
+    // ===== LEFT SERVING ARM (shoulder -> elbow with crisp dark outline) =====
     const leftShoulder = s("g", { class: "cg-joint cg-left-shoulder" }, bodyRoot);
-    s("line", { x1: 84, y1: 134, x2: 60, y2: 154, stroke: "#1C1613", "stroke-width": 19, "stroke-linecap": "round" }, leftShoulder);
-    s("line", { x1: 84, y1: 134, x2: 60, y2: 154, stroke: "#FFFDF9", "stroke-width": 13.5, "stroke-linecap": "round" }, leftShoulder);
+    s("line", { x1: 80, y1: 124, x2: 58, y2: 148, stroke: "#1C1613", "stroke-width": 17, "stroke-linecap": "round" }, leftShoulder);
+    s("line", { x1: 80, y1: 124, x2: 58, y2: 148, stroke: "#FFFDF9", "stroke-width": 11.8, "stroke-linecap": "round" }, leftShoulder);
     const leftElbow = s("g", { class: "cg-joint cg-left-elbow" }, leftShoulder);
-    s("line", { x1: 60, y1: 154, x2: 46, y2: 136, stroke: "#1C1613", "stroke-width": 17, "stroke-linecap": "round" }, leftElbow);
-    s("line", { x1: 60, y1: 154, x2: 46, y2: 136, stroke: "#FFFDF9", "stroke-width": 11.5, "stroke-linecap": "round" }, leftElbow);
-    s("circle", { cx: 48, cy: 138, r: 6.2, fill: "#E6511E", opacity: 0.9 }, leftElbow);
-    s("circle", { cx: 44, cy: 134, r: 8.5, fill: "#F1C7A8", stroke: "#1C1613", "stroke-width": 2.8 }, leftElbow);
+    s("line", { x1: 58, y1: 148, x2: 46, y2: 132, stroke: "#1C1613", "stroke-width": 15, "stroke-linecap": "round" }, leftElbow);
+    s("line", { x1: 58, y1: 148, x2: 46, y2: 132, stroke: "#FFFDF9", "stroke-width": 10.2, "stroke-linecap": "round" }, leftElbow);
+    s("circle", { cx: 48, cy: 134, r: 5.5, fill: "#E6511E", stroke: "#1C1613", "stroke-width": 1.6 }, leftElbow);
+    s("circle", { cx: 43, cy: 129, r: 7.5, fill: "#ECC09D", stroke: "#1C1613", "stroke-width": 2.4 }, leftElbow);
 
-    // Thumbs-up prop (left hand)
+    // Thumbs-up & check prop (confirmed / ACCEPTED)
     const thumbProp = s("g", { class: "cg-prop cg-prop-thumb" }, leftElbow);
-    s("rect", { x: 40, y: 118, width: 7, height: 14, rx: 3.5, fill: "#F1C7A8", stroke: "#1C1613", "stroke-width": 2.4 }, thumbProp);
-    s("circle", { cx: 28, cy: 112, r: 8, fill: "#1B6B45" }, thumbProp);
-    s("path", { d: "M24 112 L27 115 L32 109", fill: "none", stroke: "#FFF", "stroke-width": 2.2, "stroke-linecap": "round", "stroke-linejoin": "round" }, thumbProp);
+    s("rect", { x: 40, y: 112, width: 6.5, height: 14, rx: 3.2, fill: "#ECC09D", stroke: "#1C1613", "stroke-width": 2 }, thumbProp);
+    s("circle", { cx: 26, cy: 108, r: 8.5, fill: "#1B6B45", stroke: "#1C1613", "stroke-width": 1.8 }, thumbProp);
+    s("path", { d: "M22 108 L25.5 111.5 L31 105", fill: "none", stroke: "#FFF", "stroke-width": 2.2, "stroke-linecap": "round", "stroke-linejoin": "round" }, thumbProp);
 
-    // Menu booklet prop (checking)
+    // Leather-bound menu booklet (checking)
     const menuProp = s("g", { class: "cg-prop cg-prop-menu" }, bodyRoot);
-    s("rect", { x: 26, y: 126, width: 32, height: 38, rx: 4, fill: "#1B6B45", stroke: "#1C1613", "stroke-width": 2.6 }, menuProp);
-    s("rect", { class: "cg-menu-page", x: 32, y: 130, width: 22, height: 30, rx: 2, fill: "#FFFDF9", stroke: "#1C1613", "stroke-width": 1.6 }, menuProp);
-    s("line", { x1: 36, y1: 139, x2: 50, y2: 139, stroke: "#6C5E54", "stroke-width": 2 }, menuProp);
-    s("line", { x1: 36, y1: 146, x2: 48, y2: 146, stroke: "#6C5E54", "stroke-width": 2 }, menuProp);
+    s("rect", { x: 24, y: 122, width: 30, height: 38, rx: 3.5, fill: "#1B6B45", stroke: "#1C1613", "stroke-width": 2.4 }, menuProp);
+    s("rect", { class: "cg-menu-page", x: 30, y: 126, width: 20, height: 30, rx: 2, fill: "#FFFDF9", stroke: "#1C1613", "stroke-width": 1.4 }, menuProp);
+    s("line", { x1: 34, y1: 135, x2: 46, y2: 135, stroke: "#6C5E54", "stroke-width": 1.8 }, menuProp);
+    s("line", { x1: 34, y1: 143, x2: 45, y2: 143, stroke: "#6C5E54", "stroke-width": 1.8 }, menuProp);
 
-    // Bill slip prop (reading_back / double_checking)
+    // Guest bill / check presenter (reading_back / double_checking)
     const billProp = s("g", { class: "cg-prop cg-prop-bill" }, bodyRoot);
-    s("rect", { x: 20, y: 108, width: 38, height: 48, rx: 4, fill: "#FFFDF9", stroke: "#1C1613", "stroke-width": 2.5 }, billProp);
-    s("line", { x1: 27, y1: 120, x2: 50, y2: 120, stroke: "#E6511E", "stroke-width": 2.6, "stroke-linecap": "round" }, billProp);
-    s("line", { x1: 27, y1: 130, x2: 48, y2: 130, stroke: "#6C5E54", "stroke-width": 2 }, billProp);
-    s("line", { x1: 27, y1: 138, x2: 44, y2: 138, stroke: "#6C5E54", "stroke-width": 2 }, billProp);
-    s("line", { x1: 27, y1: 146, x2: 51, y2: 146, stroke: "#1C1613", "stroke-width": 2.4 }, billProp);
+    s("rect", { x: 18, y: 104, width: 36, height: 48, rx: 3, fill: "#FFFDF9", stroke: "#1C1613", "stroke-width": 2.2 }, billProp);
+    s("line", { x1: 24, y1: 116, x2: 48, y2: 116, stroke: "#E6511E", "stroke-width": 2.4, "stroke-linecap": "round" }, billProp);
+    s("line", { x1: 24, y1: 126, x2: 46, y2: 126, stroke: "#6C5E54", "stroke-width": 1.8 }, billProp);
+    s("line", { x1: 24, y1: 134, x2: 42, y2: 134, stroke: "#6C5E54", "stroke-width": 1.8 }, billProp);
+    s("line", { x1: 24, y1: 143, x2: 48, y2: 143, stroke: "#1C1613", "stroke-width": 2.2 }, billProp);
 
-    // Pan tossing prop (PREPARING)
+    // Saute pan tossing (PREPARING)
     const panProp = s("g", { class: "cg-prop cg-prop-pan" }, bodyRoot);
-    s("line", { x1: 60, y1: 152, x2: 36, y2: 144, stroke: "#1C1613", "stroke-width": 5, "stroke-linecap": "round" }, panProp);
-    s("path", { d: "M10 140 L40 140 L36 150 L14 150 Z", fill: "#2B2420", stroke: "#1C1613", "stroke-width": 2.2 }, panProp);
-    s("path", { class: "cg-steam", d: "M20 134 Q16 126 22 120", fill: "none", stroke: "#D99216", "stroke-width": 2.4, "stroke-linecap": "round" }, panProp);
-    s("path", { class: "cg-steam", d: "M30 133 Q26 125 32 119", fill: "none", stroke: "#E6511E", "stroke-width": 2.2, "stroke-linecap": "round" }, panProp);
+    s("line", { x1: 58, y1: 148, x2: 34, y2: 140, stroke: "#1C1613", "stroke-width": 4.5, "stroke-linecap": "round" }, panProp);
+    s("path", { d: "M8 136 L38 136 L34 146 L12 146 Z", fill: "#2A231F", stroke: "#1C1613", "stroke-width": 2 }, panProp);
+    s("path", { class: "cg-steam", d: "M18 130 Q14 122 20 116", fill: "none", stroke: "#D99216", "stroke-width": 2.2, "stroke-linecap": "round" }, panProp);
+    s("path", { class: "cg-steam", d: "M28 129 Q24 121 30 115", fill: "none", stroke: "#E6511E", "stroke-width": 2, "stroke-linecap": "round" }, panProp);
 
-    // Covered cloche plate (DELIVERED)
+    // Silver cloche serving platter (DELIVERED)
     const clocheProp = s("g", { class: "cg-prop cg-prop-cloche" }, bodyRoot);
-    s("rect", { x: 10, y: 148, width: 52, height: 6, rx: 3, fill: "#D99216", stroke: "#1C1613", "stroke-width": 2.2 }, clocheProp);
-    s("path", { d: "M15 148 A21 20 0 0 1 57 148 Z", fill: "#F2EBE1", stroke: "#1C1613", "stroke-width": 2.4 }, clocheProp);
-    s("circle", { cx: 36, cy: 124, r: 4, fill: "#D99216", stroke: "#1C1613", "stroke-width": 2 }, clocheProp);
-    s("path", { class: "cg-steam", d: "M24 120 Q20 112 25 106", fill: "none", stroke: "#1B6B45", "stroke-width": 2.2, "stroke-linecap": "round" }, clocheProp);
+    s("rect", { x: 8, y: 146, width: 52, height: 5.5, rx: 2.5, fill: "#D99216", stroke: "#1C1613", "stroke-width": 2 }, clocheProp);
+    s("path", { d: "M13 146 A21 19 0 0 1 55 146 Z", fill: "#F2EBE1", stroke: "#1C1613", "stroke-width": 2.2 }, clocheProp);
+    s("circle", { cx: 34, cy: 123, r: 3.5, fill: "#D99216", stroke: "#1C1613", "stroke-width": 1.8 }, clocheProp);
+    s("path", { class: "cg-steam", d: "M24 118 Q20 110 25 104", fill: "none", stroke: "#1B6B45", "stroke-width": 2, "stroke-linecap": "round" }, clocheProp);
+
+    // Tiny pocket notepad drawn right under his writing hand (visible during writing/correcting)
+    const padProp = s("g", { class: "cg-prop cg-prop-pad" }, bodyRoot);
+    s("rect", { x: 162, y: 142, width: 38, height: 48, rx: 4, fill: "#FFFDF8", stroke: "#1C1613", "stroke-width": 2.2 }, padProp);
+    s("line", { x1: 168, y1: 152, x2: 194, y2: 152, stroke: "#E6511E", "stroke-width": 2 }, padProp);
+    s("path", { class: "cg-stroke-draw cg-ink-1", d: "M168 161 H193", fill: "none", stroke: "#1C1613", "stroke-width": 2, "stroke-linecap": "round" }, padProp);
+    s("path", { class: "cg-stroke-draw cg-ink-2", d: "M168 170 H190", fill: "none", stroke: "#1C1613", "stroke-width": 2, "stroke-linecap": "round" }, padProp);
+    s("path", { class: "cg-stroke-draw cg-ink-3", d: "M168 179 H187", fill: "none", stroke: "#1B6B45", "stroke-width": 2, "stroke-linecap": "round" }, padProp);
 
     // ===== RIGHT WRITING ARM — STRICTLY NESTED JOINTS (shoulder -> elbow -> wrist -> pencil) =====
     const armShoulder = s("g", { id: "cg-arm-shoulder", class: "cg-joint cg-arm-shoulder" }, bodyRoot);
-    // Upper arm sleeve (136,134 -> 160,154)
-    s("line", { x1: 136, y1: 134, x2: 160, y2: 154, stroke: "#1C1613", "stroke-width": 19, "stroke-linecap": "round" }, armShoulder);
-    s("line", { x1: 136, y1: 134, x2: 160, y2: 154, stroke: "#FFFDF9", "stroke-width": 13.5, "stroke-linecap": "round" }, armShoulder);
+    s("line", { x1: 140, y1: 124, x2: 162, y2: 148, stroke: "#1C1613", "stroke-width": 17, "stroke-linecap": "round" }, armShoulder);
+    s("line", { x1: 140, y1: 124, x2: 162, y2: 148, stroke: "#FFFDF9", "stroke-width": 11.8, "stroke-linecap": "round" }, armShoulder);
 
     const armElbow = s("g", { id: "cg-arm-elbow", class: "cg-joint cg-arm-elbow" }, armShoulder);
-    // Forearm sleeve (160,154 -> 176,136)
-    s("line", { x1: 160, y1: 154, x2: 176, y2: 136, stroke: "#1C1613", "stroke-width": 17, "stroke-linecap": "round" }, armElbow);
-    s("line", { x1: 160, y1: 154, x2: 176, y2: 136, stroke: "#FFFDF9", "stroke-width": 11.5, "stroke-linecap": "round" }, armElbow);
-    // Cuff trim
-    s("circle", { cx: 174, cy: 138, r: 6.5, fill: "#E6511E", opacity: 0.9 }, armElbow);
+    s("line", { x1: 162, y1: 148, x2: 178, y2: 132, stroke: "#1C1613", "stroke-width": 15, "stroke-linecap": "round" }, armElbow);
+    s("line", { x1: 162, y1: 148, x2: 178, y2: 132, stroke: "#FFFDF9", "stroke-width": 10.2, "stroke-linecap": "round" }, armElbow);
+    s("circle", { cx: 176, cy: 134, r: 5.5, fill: "#E6511E", stroke: "#1C1613", "stroke-width": 1.6 }, armElbow);
 
     const armWrist = s("g", { id: "cg-arm-wrist", class: "cg-joint cg-arm-wrist" }, armElbow);
-    // Pencil gripped in hand (nested inside wrist so it NEVER detaches)
     const pencil = s("g", { id: "cg-pencil", class: "cg-joint cg-pencil" }, armWrist);
     s("rect", {
-      x: 178, y: 120, width: 7, height: 28, rx: 2,
-      transform: "rotate(28 181 134)",
-      fill: "#E6A227", stroke: "#1C1613", "stroke-width": 2.1,
+      x: 179, y: 118, width: 6, height: 27, rx: 1.5,
+      transform: "rotate(26 182 132)",
+      fill: "#D99216", stroke: "#1C1613", "stroke-width": 1.9,
     }, pencil);
     s("polygon", {
-      points: "172,147 179,144 172,155",
-      fill: "#F1C7A8", stroke: "#1C1613", "stroke-width": 1.8, "stroke-linejoin": "round",
+      points: "174,144 180,141 173,152",
+      fill: "#ECC09D", stroke: "#1C1613", "stroke-width": 1.6, "stroke-linejoin": "round",
     }, pencil);
-    s("circle", { cx: 172, cy: 155, r: 1.5, fill: "#1C1613" }, pencil);
-    // Hand palm gripping pencil
-    s("circle", { cx: 178, cy: 134, r: 8.5, fill: "#F1C7A8", stroke: "#1C1613", "stroke-width": 2.8 }, armWrist);
+    s("circle", { cx: 173, cy: 152, r: 1.3, fill: "#1C1613" }, pencil);
+    s("circle", { cx: 180, cy: 131, r: 7.5, fill: "#ECC09D", stroke: "#1C1613", "stroke-width": 2.4 }, armWrist);
 
-    // ===== HEAD & PLEATED HAT =====
+    // ===== REFINED HEAD, TAILORED JAW, EXPRESSIVE BROWS & HAT =====
     const head = s("g", { class: "cg-joint cg-head" }, bodyRoot);
     const hat = s("g", { class: "cg-joint cg-hat" }, head);
     s("path", {
-      d: "M78 62 C64 56, 66 35, 84 35 C88 20, 132 20, 136 35 C154 35, 156 56, 142 62 Z",
-      fill: "#FFFDF9", stroke: "#1C1613", "stroke-width": 3.4, "stroke-linejoin": "round",
+      d: "M82 54 C69 49, 71 27, 88 26 C92 14, 128 14, 132 26 C149 27, 151 49, 138 54 Z",
+      fill: "#FFFDF9", stroke: "#1C1613", "stroke-width": 3, "stroke-linejoin": "round",
     }, hat);
-    s("rect", {
-      x: 78, y: 57, width: 64, height: 13, rx: 5,
-      fill: "#F2EBE1", stroke: "#1C1613", "stroke-width": 3,
-    }, hat);
-    s("line", { x1: 96, y1: 35, x2: 96, y2: 53, stroke: "#E6D9C7", "stroke-width": 2.6, "stroke-linecap": "round" }, hat);
-    s("line", { x1: 110, y1: 31, x2: 110, y2: 53, stroke: "#E6D9C7", "stroke-width": 2.6, "stroke-linecap": "round" }, hat);
-    s("line", { x1: 124, y1: 35, x2: 124, y2: 53, stroke: "#E6D9C7", "stroke-width": 2.6, "stroke-linecap": "round" }, hat);
+    s("rect", { x: 82, y: 49, width: 56, height: 11, rx: 3, fill: "#F2EBE1", stroke: "#1C1613", "stroke-width": 2.6 }, hat);
+    s("line", { x1: 98, y1: 27, x2: 98, y2: 46, stroke: "#DED2C1", "stroke-width": 2.2, "stroke-linecap": "round" }, hat);
+    s("line", { x1: 110, y1: 24, x2: 110, y2: 46, stroke: "#DED2C1", "stroke-width": 2.2, "stroke-linecap": "round" }, hat);
+    s("line", { x1: 122, y1: 27, x2: 122, y2: 46, stroke: "#DED2C1", "stroke-width": 2.2, "stroke-linecap": "round" }, hat);
 
-    // Ears & face
-    s("circle", { cx: 81, cy: 90, r: 6.5, fill: "#F1C7A8", stroke: "#1C1613", "stroke-width": 2.8 }, head);
-    s("circle", { cx: 139, cy: 90, r: 6.5, fill: "#F1C7A8", stroke: "#1C1613", "stroke-width": 2.8 }, head);
-    s("circle", { cx: 110, cy: 90, r: 28, fill: "#F1C7A8", stroke: "#1C1613", "stroke-width": 3.2 }, head);
+    // Hair sideburns & ears
+    s("path", { d: "M84 60 L82 76 L88 76 L88 60 Z", fill: "#2A231F" }, head);
+    s("path", { d: "M136 60 L138 76 L132 76 L132 60 Z", fill: "#2A231F" }, head);
+    s("ellipse", { cx: 83, cy: 79, rx: 4.5, ry: 6.5, fill: "#E3B38F", stroke: "#1C1613", "stroke-width": 2.2 }, head);
+    s("ellipse", { cx: 137, cy: 79, rx: 4.5, ry: 6.5, fill: "#E3B38F", stroke: "#1C1613", "stroke-width": 2.2 }, head);
+
+    // Sculpted adult face shape
+    s("path", {
+      d: "M86 60 H134 V78 C134 95, 123 105, 110 105 C97 105, 86 95, 86 78 Z",
+      fill: "#ECC09D", stroke: "#1C1613", "stroke-width": 2.8, "stroke-linejoin": "round",
+    }, head);
+    // Subtle nose bridge
+    s("path", { d: "M110 76 L108 84 Q110 86 112 84", fill: "none", stroke: "#C99672", "stroke-width": 1.8, "stroke-linecap": "round" }, head);
 
     // Articulated eyebrows
     const brows = s("g", { class: "cg-joint cg-brows" }, head);
-    s("path", { d: "M93 79 Q100 75 106 79", fill: "none", stroke: "#1C1613", "stroke-width": 2.8, "stroke-linecap": "round" }, brows);
-    s("path", { d: "M114 79 Q120 75 127 79", fill: "none", stroke: "#1C1613", "stroke-width": 2.8, "stroke-linecap": "round" }, brows);
+    s("path", { d: "M93 70 Q100 66 105 70", fill: "none", stroke: "#1C1613", "stroke-width": 2.4, "stroke-linecap": "round" }, brows);
+    s("path", { d: "M115 70 Q120 66 127 70", fill: "none", stroke: "#1C1613", "stroke-width": 2.4, "stroke-linecap": "round" }, brows);
 
-    // Eyes + eyelids
-    s("circle", { cx: 100, cy: 87, r: 3.4, fill: "#1C1613" }, head);
-    s("circle", { cx: 120, cy: 87, r: 3.4, fill: "#1C1613" }, head);
+    // Eye variants: normal, happy squinted arcs, scared wide whites
+    const eyesNorm = s("g", { class: "cg-eyes-norm" }, head);
+    s("circle", { cx: 100, cy: 77, r: 2.8, fill: "#1C1613" }, eyesNorm);
+    s("circle", { cx: 120, cy: 77, r: 2.8, fill: "#1C1613" }, eyesNorm);
+
+    const eyesHappy = s("g", { class: "cg-eyes-happy" }, head);
+    s("path", { d: "M95 77 Q100 72 105 77", fill: "none", stroke: "#1C1613", "stroke-width": 2.4, "stroke-linecap": "round" }, eyesHappy);
+    s("path", { d: "M115 77 Q120 72 125 77", fill: "none", stroke: "#1C1613", "stroke-width": 2.4, "stroke-linecap": "round" }, eyesHappy);
+
+    const eyesScared = s("g", { class: "cg-eyes-scared" }, head);
+    s("circle", { cx: 100, cy: 77, r: 5, fill: "#FFF", stroke: "#1C1613", "stroke-width": 1.8 }, eyesScared);
+    s("circle", { cx: 120, cy: 77, r: 5, fill: "#FFF", stroke: "#1C1613", "stroke-width": 1.8 }, eyesScared);
+    s("circle", { cx: 100, cy: 77, r: 1.8, fill: "#1C1613" }, eyesScared);
+    s("circle", { cx: 120, cy: 77, r: 1.8, fill: "#1C1613" }, eyesScared);
+
     const lids = s("g", { class: "cg-eyelids" }, head);
-    s("rect", { x: 95, y: 83, width: 10, height: 8, rx: 4, fill: "#F1C7A8" }, lids);
-    s("rect", { x: 115, y: 83, width: 10, height: 8, rx: 4, fill: "#F1C7A8" }, lids);
+    s("rect", { x: 95, y: 73, width: 10, height: 8, rx: 4, fill: "#ECC09D" }, lids);
+    s("rect", { x: 115, y: 73, width: 10, height: 8, rx: 4, fill: "#ECC09D" }, lids);
 
-    // Cheeks + mustache
-    s("ellipse", { cx: 91, cy: 96, rx: 4.5, ry: 2.5, fill: "#F29C84", opacity: 0.65 }, head);
-    s("ellipse", { cx: 129, cy: 96, rx: 4.5, ry: 2.5, fill: "#F29C84", opacity: 0.65 }, head);
+    // Subtle cheek blush + tailored handlebar mustache
+    s("ellipse", { cx: 92, cy: 84, rx: 4.5, ry: 2.3, fill: "#E58B73", opacity: 0.42 }, head);
+    s("ellipse", { cx: 128, cy: 84, rx: 4.5, ry: 2.3, fill: "#E58B73", opacity: 0.42 }, head);
     s("path", {
-      d: "M110 96 C103 93, 95 96, 94 102 C100 102, 106 100, 110 99 C114 100, 120 102, 126 102 C125 96, 117 93, 110 96 Z",
+      d: "M110 87 C103 84, 95 86, 94 92 C100 92, 106 90, 110 89 C114 90, 120 92, 126 92 C125 86, 117 84, 110 87 Z",
       fill: "#1C1613",
     }, head);
 
     // Mouth variants
-    s("path", { class: "cg-mouth-smile", d: "M102 106 Q110 113 118 106", fill: "none", stroke: "#1C1613", "stroke-width": 2.6, "stroke-linecap": "round" }, head);
-    s("ellipse", { class: "cg-mouth-talk", cx: 110, cy: 108, rx: 4.6, ry: 3.2, fill: "#C43F12", stroke: "#1C1613", "stroke-width": 2 }, head);
-    s("line", { class: "cg-mouth-flat", x1: 103, y1: 107, x2: 117, y2: 107, stroke: "#1C1613", "stroke-width": 2.6, "stroke-linecap": "round" }, head);
-    s("circle", { class: "cg-mouth-wow", cx: 110, cy: 108, r: 4, fill: "#1C1613" }, head);
+    s("path", { class: "cg-mouth-smile", d: "M103 95 Q110 100 117 95", fill: "none", stroke: "#1C1613", "stroke-width": 2.2, "stroke-linecap": "round" }, head);
+    s("path", { class: "cg-mouth-beam", d: "M100 94 Q110 104 120 94 Z", fill: "#FFF", stroke: "#1C1613", "stroke-width": 2, "stroke-linejoin": "round" }, head);
+    s("ellipse", { class: "cg-mouth-talk", cx: 110, cy: 96, rx: 4.2, ry: 2.8, fill: "#C43F12", stroke: "#1C1613", "stroke-width": 1.8 }, head);
+    s("line", { class: "cg-mouth-flat", x1: 103, y1: 96, x2: 117, y2: 96, stroke: "#1C1613", "stroke-width": 2.2, "stroke-linecap": "round" }, head);
+    s("circle", { class: "cg-mouth-wow", cx: 110, cy: 96, r: 3.8, fill: "#1C1613" }, head);
+    s("path", { class: "cg-mouth-scared", d: "M101 97 Q105.5 93 110 97 Q114.5 101 119 97", fill: "none", stroke: "#1C1613", "stroke-width": 2.1, "stroke-linecap": "round" }, head);
 
     // ===== FLOATING STATE PROPS =====
-    // Question badge (asking / error)
     const qProp = s("g", { class: "cg-prop cg-prop-question" }, svg);
-    s("circle", { cx: 170, cy: 52, r: 14, fill: "#D99216", stroke: "#1C1613", "stroke-width": 2.4 }, qProp);
-    const qTxt = s("text", { x: 170, y: 58, "text-anchor": "middle", "font-size": 18, "font-weight": 800, fill: "#FFFDF9" }, qProp);
+    s("circle", { cx: 170, cy: 48, r: 13, fill: "#D99216", stroke: "#1C1613", "stroke-width": 2.2 }, qProp);
+    const qTxt = s("text", { x: 170, y: 54, "text-anchor": "middle", "font-size": 17, "font-weight": 800, fill: "#FFFDF9" }, qProp);
     qTxt.textContent = "?";
 
-    // Shield badge (declining)
-    const shProp = s("g", { class: "cg-prop cg-prop-shield" }, svg);
-    s("path", { d: "M172 44 L188 50 V62 C188 72 180 78 172 82 C164 78 156 72 156 62 V50 Z", fill: "#1B6B45", stroke: "#1C1613", "stroke-width": 2.4 }, shProp);
-    s("line", { x1: 165, y1: 56, x2: 179, y2: 70, stroke: "#FFFDF9", "stroke-width": 2.8, "stroke-linecap": "round" }, shProp);
-    s("line", { x1: 179, y1: 56, x2: 165, y2: 70, stroke: "#FFFDF9", "stroke-width": 2.8, "stroke-linecap": "round" }, shProp);
+    // Compliment sparkles (happy)
+    const spProp = s("g", { class: "cg-prop cg-prop-sparkle" }, svg);
+    s("path", { d: "M164 40 L167 48 L175 51 L167 54 L164 62 L161 54 L153 51 L161 48 Z", fill: "#D99216", stroke: "#1C1613", "stroke-width": 1.6 }, spProp);
+    s("path", { d: "M56 36 L58 42 L64 44 L58 46 L56 52 L54 46 L48 44 L54 42 Z", fill: "#E6511E" }, spProp);
 
-    // High-value alert badge (double_checking)
+    // Nervous sweat drop (scared)
+    const swProp = s("g", { class: "cg-prop cg-prop-sweat" }, svg);
+    s("path", { d: "M145 50 C145 50 139 60 139 65 A6 6 0 0 0 151 65 C151 60 145 50 145 50 Z", fill: "#8AC7E8", stroke: "#1C1613", "stroke-width": 1.8 }, swProp);
+
+    const shProp = s("g", { class: "cg-prop cg-prop-shield" }, svg);
+    s("path", { d: "M172 40 L188 46 V58 C188 68 180 74 172 78 C164 74 156 68 156 58 V46 Z", fill: "#1B6B45", stroke: "#1C1613", "stroke-width": 2.2 }, shProp);
+    s("line", { x1: 165, y1: 52, x2: 179, y2: 66, stroke: "#FFFDF9", "stroke-width": 2.5, "stroke-linecap": "round" }, shProp);
+    s("line", { x1: 179, y1: 52, x2: 165, y2: 66, stroke: "#FFFDF9", "stroke-width": 2.5, "stroke-linecap": "round" }, shProp);
+
     const alProp = s("g", { class: "cg-prop cg-prop-alert" }, svg);
-    s("rect", { x: 148, y: 26, width: 62, height: 22, rx: 11, fill: "#E6511E", stroke: "#1C1613", "stroke-width": 2.2 }, alProp);
-    const alTxt = s("text", { x: 179, y: 41, "text-anchor": "middle", "font-size": 11, "font-weight": 800, fill: "#FFFDF9" }, alProp);
+    s("rect", { x: 148, y: 24, width: 62, height: 22, rx: 11, fill: "#E6511E", stroke: "#1C1613", "stroke-width": 2 }, alProp);
+    const alTxt = s("text", { x: 179, y: 39, "text-anchor": "middle", "font-size": 11, "font-weight": 800, fill: "#FFFDF9" }, alProp);
     alTxt.textContent = ">₹2,000";
 
-    // Kitchen bell & torn ticket (sending)
     const bellProp = s("g", { class: "cg-prop cg-prop-bell" }, svg);
-    s("path", { d: "M170 102 A14 14 0 0 1 198 102 Z", fill: "#D99216", stroke: "#1C1613", "stroke-width": 2.4 }, bellProp);
-    s("rect", { x: 167, y: 102, width: 34, height: 5, rx: 2.5, fill: "#1C1613" }, bellProp);
-    s("circle", { cx: 184, cy: 86, r: 3, fill: "#1C1613" }, bellProp);
+    s("path", { d: "M170 98 A14 14 0 0 1 198 98 Z", fill: "#D99216", stroke: "#1C1613", "stroke-width": 2.2 }, bellProp);
+    s("rect", { x: 167, y: 98, width: 34, height: 5, rx: 2.5, fill: "#1C1613" }, bellProp);
+    s("circle", { cx: 184, cy: 82, r: 3, fill: "#1C1613" }, bellProp);
 
     const ticketProp = s("g", { class: "cg-prop cg-prop-ticket" }, svg);
-    s("rect", { x: 162, y: 50, width: 26, height: 32, rx: 3, fill: "#FFFDF9", stroke: "#1C1613", "stroke-width": 2.2 }, ticketProp);
-    s("line", { x1: 167, y1: 60, x2: 183, y2: 60, stroke: "#E6511E", "stroke-width": 2.2 }, ticketProp);
-    s("line", { x1: 167, y1: 68, x2: 180, y2: 68, stroke: "#6C5E54", "stroke-width": 2 }, ticketProp);
+    s("rect", { x: 162, y: 46, width: 26, height: 32, rx: 3, fill: "#FFFDF9", stroke: "#1C1613", "stroke-width": 2 }, ticketProp);
+    s("line", { x1: 167, y1: 56, x2: 183, y2: 56, stroke: "#E6511E", "stroke-width": 2 }, ticketProp);
+    s("line", { x1: 167, y1: 64, x2: 180, y2: 64, stroke: "#6C5E54", "stroke-width": 1.8 }, ticketProp);
 
-    // Crossed-out ticket (cancelled)
     const cancelProp = s("g", { class: "cg-prop cg-prop-cancel" }, svg);
-    s("rect", { x: 158, y: 44, width: 32, height: 38, rx: 4, fill: "#FFFDF9", stroke: "#1C1613", "stroke-width": 2.2 }, cancelProp);
-    s("line", { x1: 162, y1: 48, x2: 186, y2: 78, stroke: "#E6511E", "stroke-width": 3.5, "stroke-linecap": "round" }, cancelProp);
-    s("line", { x1: 186, y1: 48, x2: 162, y2: 78, stroke: "#E6511E", "stroke-width": 3.5, "stroke-linecap": "round" }, cancelProp);
+    s("rect", { x: 158, y: 42, width: 32, height: 38, rx: 4, fill: "#FFFDF9", stroke: "#1C1613", "stroke-width": 2.2 }, cancelProp);
+    s("line", { x1: 162, y1: 46, x2: 186, y2: 76, stroke: "#E6511E", "stroke-width": 3.2, "stroke-linecap": "round" }, cancelProp);
+    s("line", { x1: 186, y1: 46, x2: 162, y2: 76, stroke: "#E6511E", "stroke-width": 3.2, "stroke-linecap": "round" }, cancelProp);
 
-    // Mini delivery scooter (OUT_FOR_DELIVERY)
     const scProp = s("g", { class: "cg-prop cg-prop-scooter" }, svg);
-    s("circle", { cx: 154, cy: 196, r: 6, fill: "#1C1613" }, scProp);
-    s("circle", { cx: 178, cy: 196, r: 6, fill: "#1C1613" }, scProp);
-    s("path", { d: "M150 192 L162 192 L168 180 L176 180 L180 192", fill: "none", stroke: "#E6511E", "stroke-width": 3.5, "stroke-linecap": "round", "stroke-linejoin": "round" }, scProp);
-    s("rect", { x: 146, y: 178, width: 12, height: 10, rx: 2, fill: "#D99216", stroke: "#1C1613", "stroke-width": 1.8 }, scProp);
+    s("circle", { cx: 154, cy: 206, r: 6, fill: "#1C1613" }, scProp);
+    s("circle", { cx: 178, cy: 206, r: 6, fill: "#1C1613" }, scProp);
+    s("path", { d: "M150 202 L162 202 L168 190 L176 190 L180 202", fill: "none", stroke: "#E6511E", "stroke-width": 3.2, "stroke-linecap": "round", "stroke-linejoin": "round" }, scProp);
+    s("rect", { x: 146, y: 188, width: 12, height: 10, rx: 2, fill: "#D99216", stroke: "#1C1613", "stroke-width": 1.8 }, scProp);
 
     return svg;
   }
@@ -363,7 +416,7 @@
     const saved = window.localStorage.getItem(SOUND_KEY);
     if (saved === "off") soundEnabled = false;
   } catch (_e) {
-    /* ignore storage errors */
+    /* ignore */
   }
 
   function ensureAudio() {
@@ -371,17 +424,12 @@
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return null;
     if (!audioCtx) audioCtx = new Ctx();
-    if (audioCtx.state === "suspended") {
-      audioCtx.resume().catch(() => {});
-    }
+    if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
     return audioCtx;
   }
 
-  function unlockAudioOnce() {
-    ensureAudio();
-  }
-  document.addEventListener("pointerdown", unlockAudioOnce, { once: true, passive: true });
-  document.addEventListener("keydown", unlockAudioOnce, { once: true, passive: true });
+  document.addEventListener("pointerdown", () => ensureAudio(), { once: true, passive: true });
+  document.addEventListener("keydown", () => ensureAudio(), { once: true, passive: true });
 
   function playTone(ctx, freq, startOffset, duration, gainPeak, type = "sine", endFreq = null) {
     const now = ctx.currentTime + startOffset;
@@ -389,9 +437,7 @@
     const gain = ctx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, now);
-    if (endFreq !== null) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
-    }
+    if (endFreq !== null) osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.linearRampToValueAtTime(gainPeak, now + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
@@ -410,15 +456,16 @@
       lastHoverSoundAt = now;
       playTone(ctx, 523.25, 0, 0.14, 0.055, "triangle", 659.25);
     } else if (kind === "bell") {
-      // Crisp metallic service bell "ding!"
-      playTone(ctx, 1567.98, 0, 0.65, 0.08, "sine");
-      playTone(ctx, 3135.96, 0, 0.42, 0.035, "sine");
-      playTone(ctx, 4280.0, 0, 0.25, 0.018, "triangle");
-    } else if (kind === "wave") {
-      playTone(ctx, 523.25, 0, 0.16, 0.065, "triangle");
-      playTone(ctx, 659.25, 0.12, 0.22, 0.07, "triangle");
+      playTone(ctx, 1567.98, 0, 0.62, 0.075, "sine");
+      playTone(ctx, 3135.96, 0, 0.4, 0.032, "sine");
+    } else if (kind === "wave" || kind === "happy") {
+      playTone(ctx, 523.25, 0, 0.14, 0.06, "triangle");
+      playTone(ctx, 659.25, 0.1, 0.16, 0.065, "triangle");
+      playTone(ctx, 783.99, 0.21, 0.26, 0.07, "triangle");
+    } else if (kind === "scared") {
+      playTone(ctx, 380, 0, 0.18, 0.06, "sawtooth", 210);
     } else if (kind === "boop") {
-      playTone(ctx, 320, 0, 0.18, 0.085, "sine", 680);
+      playTone(ctx, 320, 0, 0.18, 0.08, "sine", 680);
     } else if (kind === "salute") {
       playTone(ctx, 880, 0, 0.07, 0.06, "triangle");
       playTone(ctx, 1174.66, 0.09, 0.11, 0.065, "triangle");
@@ -426,10 +473,10 @@
   }
 
   const TOUCH_REACTIONS = [
-    { name: "bell", sound: "bell", text: "Ding! At your service — craving something tasty?" },
-    { name: "wave", sound: "wave", text: "Namaste! Tell me what's on your mind today." },
-    { name: "boop", sound: "boop", text: "Ooh, careful — my toque is ticklish!" },
-    { name: "salute", sound: "salute", text: "Pencil ready! Just name the dish." },
+    { name: "bell", sound: "bell", text: "Ding! At your service — craving something refined?" },
+    { name: "wave", sound: "wave", text: "Good evening! Tell me what you feel like eating." },
+    { name: "boop", sound: "boop", text: "Pardon my toque — right back to your order!" },
+    { name: "salute", sound: "salute", text: "Pencil poised. Ready to take your order!" },
   ];
 
   function createController(container, options = {}) {
@@ -446,9 +493,8 @@
     figWrap.tabIndex = 0;
     figWrap.setAttribute("role", "button");
     figWrap.setAttribute("aria-label", "Interact with Chef Genie");
-    figWrap.title = "Hover or tap Chef Genie!";
-    const svg = buildChefSvg();
-    figWrap.appendChild(svg);
+    figWrap.title = "Hover or tap Chef Genie";
+    figWrap.appendChild(buildChefSvg());
 
     const desk = h("div", "chef-desk");
     const speechRow = h("div", "chef-speech-row");
@@ -470,7 +516,7 @@
       try {
         window.localStorage.setItem(SOUND_KEY, soundEnabled ? "on" : "off");
       } catch (_e) {
-        /* ignore storage errors */
+        /* ignore */
       }
       soundBtn.classList.toggle("is-on", soundEnabled);
       soundBtn.textContent = soundEnabled ? "Sound: On" : "Sound: Off";
@@ -483,7 +529,6 @@
 
     const statusText = h("div", "chef-status-text", DEFAULT_LINES.greeting);
 
-    // Lined-paper HTML notepad beside his writing hand (cart-backed ONLY, textContent ONLY)
     const notepad = h("div", "chef-notepad");
     notepad.setAttribute("aria-label", "Order notepad");
     const padHead = h("div", "chef-notepad-head");
@@ -495,9 +540,8 @@
     const padList = h("div", "chef-notepad-list");
     padList.appendChild(h("div", "chef-pad-empty", "Waiting for your first dish..."));
     const padTotal = h("div", "chef-pad-total hidden");
-    const padTotalLabel = h("span", "", "Total");
+    padTotal.appendChild(h("span", "", "Total"));
     const padTotalVal = h("span", "", "₹0");
-    padTotal.appendChild(padTotalLabel);
     padTotal.appendChild(padTotalVal);
 
     notepad.appendChild(padHead);
@@ -512,8 +556,6 @@
     container.appendChild(figWrap);
     container.appendChild(desk);
 
-    // Smooth 1-second pose queue so fast back-to-back events remain readable.
-    // Cart / notepad text ALWAYS updates immediately without waiting for the queue.
     const reducedMotion = () =>
       window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const minPoseMs = reducedMotion() ? 0 : (options.minPoseMs ?? 1000);
@@ -522,8 +564,6 @@
     let queue = [];
     let timer = null;
     let lastCartSnapshot = new Map();
-
-    // Cosmetic hover & touch reactions (NEVER alter cart, notepad, or safety rules)
     let reactTimer = null;
     let reactIdx = 0;
     let lastRealMsg = DEFAULT_LINES.greeting;
@@ -548,9 +588,7 @@
 
     figWrap.addEventListener("pointerenter", () => {
       if (reactTimer) return;
-      const hint = ["idle", "greeting"].includes(currentState)
-        ? "Ooh, need a dish idea? Tap me!"
-        : null;
+      const hint = ["idle", "greeting"].includes(currentState) ? "At your service — tap me!" : null;
       triggerReaction("peek", "hover", hint, 680);
     });
     figWrap.addEventListener("pointerleave", () => {
@@ -587,15 +625,16 @@
         container.removeAttribute("data-substate");
       }
 
+      if (safeName === "happy") playChefSound("happy");
+      else if (safeName === "scared") playChefSound("scared");
+
       const label =
         safeName === "tracking" && data.status
           ? String(data.status).replaceAll("_", " ")
           : STATE_LABELS[safeName] || safeName;
       statePill.textContent = label;
-      statePill.classList.toggle(
-        "is-safe",
-        ["confirmed", "declining", "tracking"].includes(safeName)
-      );
+      statePill.classList.toggle("is-safe", ["confirmed", "declining", "tracking", "happy"].includes(safeName));
+      statePill.classList.toggle("is-alert", safeName === "scared");
 
       let msg = data.message;
       if (!msg) {
@@ -662,10 +701,9 @@
       }
     }
 
-    /* Update the lined HTML notepad strictly from real cart payloads (NEVER model text) */
     function updateCart(cart, opts = {}) {
       clear(padList);
-      const items = (cart && Array.isArray(cart.items)) ? cart.items : [];
+      const items = cart && Array.isArray(cart.items) ? cart.items : [];
       const totalQty = items.reduce((acc, it) => acc + Number(it.quantity || 0), 0);
       padTitle.textContent =
         cart && cart.restaurant && cart.restaurant.name ? cart.restaurant.name : "Order Slip";
@@ -679,16 +717,13 @@
       }
 
       if (!items.length) {
-        padList.appendChild(
-          h("div", "chef-pad-empty", opts.emptyText || "Waiting for your first dish...")
-        );
+        padList.appendChild(h("div", "chef-pad-empty", opts.emptyText || "Waiting for your first dish..."));
         padTotal.classList.add("hidden");
         lastCartSnapshot = new Map();
         return;
       }
 
       const nextSnap = new Map();
-      // Detect removed dishes to show a brief strike-through line on correcting.
       if (opts.showRemoved) {
         for (const [oldId, oldItem] of lastCartSnapshot.entries()) {
           if (!items.some((it) => it.dish_id === oldId)) {
@@ -720,6 +755,7 @@
 
   window.ChefGenie = {
     STATES,
+    detectTone,
     mount: createController,
     createHeadLogo,
     createAvatar,

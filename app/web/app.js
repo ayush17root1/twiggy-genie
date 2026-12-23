@@ -76,40 +76,67 @@
       "pz-br is-reverse",
     ];
     for (const cls of spots) {
-      const svg = mkSvg("svg", { viewBox: "0 0 120 120", class: `border-pizza ${cls}` });
-      // Golden crust
-      mkSvg("circle", { cx: 60, cy: 60, r: 54, fill: "#D99216", stroke: "#1C1613", "stroke-width": 4 }, svg);
-      // Warm tomato sauce ring
-      mkSvg("circle", { cx: 60, cy: 60, r: 44, fill: "#E6511E", stroke: "#1C1613", "stroke-width": 2.4 }, svg);
-      // Melted cheese base
+      const isRight = cls.includes("-tr") || cls.includes("-mr") || cls.includes("-br");
+      const pair = mk("div", `pizza-waiter-pair ${cls.split(" ")[0]}`);
+
+      // Mini cute waiter holding a brass tray next to the rotating pizza
+      const wSvg = mkSvg("svg", { viewBox: "0 0 60 72", class: `mini-waiter${isRight ? " is-right" : ""}` });
+      // Tiny chef toque hat
+      mkSvg("path", { d: "M19 20 C14 18, 15 9, 22 9 C24 4, 36 4, 38 9 C45 9, 46 18, 41 20 Z", fill: "#FFFDF9", stroke: "#1C1613", "stroke-width": 2.1, "stroke-linejoin": "round" }, wSvg);
+      mkSvg("rect", { x: 19, y: 18, width: 22, height: 5, rx: 2, fill: "#F2EBE1", stroke: "#1C1613", "stroke-width": 1.8 }, wSvg);
+      // Cute warm face + smile
+      mkSvg("circle", { cx: 30, cy: 31, r: 10.5, fill: "#ECC09D", stroke: "#1C1613", "stroke-width": 2.1 }, wSvg);
+      mkSvg("circle", { cx: 26.5, cy: 30, r: 1.4, fill: "#1C1613" }, wSvg);
+      mkSvg("circle", { cx: 33.5, cy: 30, r: 1.4, fill: "#1C1613" }, wSvg);
+      mkSvg("path", { d: "M26.5 34.5 Q30 37.5 33.5 34.5", fill: "none", stroke: "#1C1613", "stroke-width": 1.5, "stroke-linecap": "round" }, wSvg);
+      // Tailored vest + bow tie
+      mkSvg("path", { d: "M19 42 H41 L43 62 H17 Z", fill: "#2A231F", stroke: "#1C1613", "stroke-width": 2, "stroke-linejoin": "round" }, wSvg);
+      mkSvg("polygon", { points: "26,42 30,45 34,42 30,49", fill: "#FFFDF9" }, wSvg);
+      mkSvg("path", { d: "M25 43 L30 45 L35 43 L35 47 L30 45 L25 47 Z", fill: "#E6511E" }, wSvg);
+      // Feet
+      mkSvg("ellipse", { cx: 24, cy: 65, rx: 5, ry: 3, fill: "#1C1613" }, wSvg);
+      mkSvg("ellipse", { cx: 36, cy: 65, rx: 5, ry: 3, fill: "#1C1613" }, wSvg);
+
+      // Serving arm + brass tray pointing toward the pizza
+      const armX = isRight ? 10 : 50;
+      mkSvg("line", { x1: isRight ? 19 : 41, y1: 48, x2: armX, y2: 42, stroke: "#1C1613", "stroke-width": 4.2, "stroke-linecap": "round" }, wSvg);
+      mkSvg("line", { x1: armX - 7, y1: 41, x2: armX + 7, y2: 41, stroke: "#D99216", "stroke-width": 3, "stroke-linecap": "round" }, wSvg);
+
+      const svg = mkSvg("svg", { viewBox: "0 0 120 120", class: `border-pizza${cls.includes("is-reverse") ? " is-reverse" : ""}` });
+      mkSvg("circle", { cx: 60, cy: 60, r: 54, fill: "#D99216", stroke: "#1C1613", "stroke-width": 3.4 }, svg);
+      mkSvg("circle", { cx: 60, cy: 60, r: 44, fill: "#E6511E", stroke: "#1C1613", "stroke-width": 2.2 }, svg);
       mkSvg("circle", { cx: 60, cy: 60, r: 38, fill: "#FBE5B0" }, svg);
-      // Slice lines
       for (const angle of [0, 60, 120]) {
         const rad = (angle * Math.PI) / 180;
         const dx = Math.cos(rad) * 44;
         const dy = Math.sin(rad) * 44;
-        mkSvg("line", { x1: 60 - dx, y1: 60 - dy, x2: 60 + dx, y2: 60 + dy, stroke: "#1C1613", "stroke-width": 2, opacity: 0.45 }, svg);
+        mkSvg("line", { x1: 60 - dx, y1: 60 - dy, x2: 60 + dx, y2: 60 + dy, stroke: "#1C1613", "stroke-width": 1.8, opacity: 0.4 }, svg);
       }
-      // Pepperoni / spiced paneer discs
-      const drops = [
-        [44, 42, 7.2, "#C43F12"],
-        [76, 44, 6.8, "#C43F12"],
-        [60, 32, 6, "#C43F12"],
-        [42, 72, 6.6, "#C43F12"],
-        [76, 74, 7, "#C43F12"],
-        [60, 86, 5.8, "#C43F12"],
-      ];
-      for (const [cx, cy, r, fill] of drops) {
-        mkSvg("circle", { cx, cy, r, fill, stroke: "#1C1613", "stroke-width": 1.6 }, svg);
+      for (const [cx, cy, r, fill] of [
+        [44, 42, 6.8, "#C43F12"],
+        [76, 44, 6.4, "#C43F12"],
+        [60, 32, 5.6, "#C43F12"],
+        [42, 72, 6.2, "#C43F12"],
+        [76, 74, 6.6, "#C43F12"],
+        [60, 86, 5.4, "#C43F12"],
+      ]) {
+        mkSvg("circle", { cx, cy, r, fill, stroke: "#1C1613", "stroke-width": 1.4 }, svg);
       }
-      // Fresh green basil leaves & olives
       for (const [x, y, rot] of [[58, 56, -24], [34, 58, 30], [82, 58, -12], [62, 70, 40]]) {
-        mkSvg("ellipse", { cx: x, cy: y, rx: 5.5, ry: 2.8, fill: "#1B6B45", transform: `rotate(${rot} ${x} ${y})` }, svg);
+        mkSvg("ellipse", { cx: x, cy: y, rx: 5.2, ry: 2.6, fill: "#1B6B45", transform: `rotate(${rot} ${x} ${y})` }, svg);
       }
       for (const [x, y] of [[50, 48], [72, 64], [52, 76]]) {
-        mkSvg("circle", { cx: x, cy: y, r: 2.5, fill: "none", stroke: "#1C1613", "stroke-width": 2 }, svg);
+        mkSvg("circle", { cx: x, cy: y, r: 2.3, fill: "none", stroke: "#1C1613", "stroke-width": 1.8 }, svg);
       }
-      host.appendChild(svg);
+
+      if (isRight) {
+        pair.appendChild(svg);
+        pair.appendChild(wSvg);
+      } else {
+        pair.appendChild(wSvg);
+        pair.appendChild(svg);
+      }
+      host.appendChild(pair);
     }
   }
 
@@ -997,7 +1024,16 @@
     sendBtn.disabled = true;
     state.pendingCartAction = null;
 
-    if (state.chef) state.chef.setState("listening", { immediate: true });
+    const tone = window.ChefGenie && window.ChefGenie.detectTone ? window.ChefGenie.detectTone(msg) : null;
+    if (state.chef) {
+      if (tone === "happy") {
+        state.chef.setState("happy", { immediate: true });
+      } else if (tone === "scared") {
+        state.chef.setState("scared", { immediate: true });
+      } else {
+        state.chef.setState("listening", { immediate: true });
+      }
+    }
 
     const assistantBody = appendMessage("assistant", "");
     assistantBody.appendChild(mk("span", "typing-shimmer", "Chef Genie is checking…"));

@@ -880,19 +880,39 @@ h2 { font-size: 1.18rem; }
   z-index: 0;
   overflow: hidden;
 }
-.border-pizza {
+.pizza-waiter-pair {
   position: absolute;
-  opacity: 0.24;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0.42;
+}
+.pizza-waiter-pair.pz-tl { top: 84px; left: 4px; --spin-dur: 52s; }
+.pizza-waiter-pair.pz-tr { top: 96px; right: 4px; --spin-dur: 46s; }
+.pizza-waiter-pair.pz-ml { top: 47%; left: 2px; --spin-dur: 60s; opacity: 0.32; }
+.pizza-waiter-pair.pz-mr { top: 53%; right: 2px; --spin-dur: 58s; opacity: 0.32; }
+.pizza-waiter-pair.pz-bl { bottom: 6px; left: 10px; --spin-dur: 48s; }
+.pizza-waiter-pair.pz-br { bottom: 6px; right: 10px; --spin-dur: 54s; }
+
+.border-pizza {
+  position: static;
+  width: 68px;
+  height: 68px;
   transform-origin: center;
   animation: pizzaSpin var(--spin-dur, 44s) linear infinite;
 }
 .border-pizza.is-reverse { animation-direction: reverse; }
-.border-pizza.pz-tl { top: 82px; left: -34px; width: 108px; --spin-dur: 52s; }
-.border-pizza.pz-tr { top: 104px; right: -38px; width: 118px; --spin-dur: 46s; }
-.border-pizza.pz-ml { top: 48%; left: -42px; width: 92px; --spin-dur: 60s; opacity: 0.18; }
-.border-pizza.pz-mr { top: 56%; right: -40px; width: 96px; --spin-dur: 58s; opacity: 0.18; }
-.border-pizza.pz-bl { bottom: -28px; left: 26px; width: 112px; --spin-dur: 48s; }
-.border-pizza.pz-br { bottom: -32px; right: 24px; width: 124px; --spin-dur: 54s; }
+
+.mini-waiter {
+  width: 44px;
+  height: 52px;
+  flex-shrink: 0;
+  animation: waiterBob 3.2s ease-in-out infinite;
+}
+@keyframes waiterBob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
 @keyframes pizzaSpin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
@@ -981,5 +1001,5 @@ h2 { font-size: 1.18rem; }
     transition-duration: 0.01ms !important;
   }
   .ambient-glow { display: none; }
-  .border-pizza { animation: none !important; }
+  .border-pizza, .mini-waiter { animation: none !important; }
 }

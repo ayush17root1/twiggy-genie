@@ -68,8 +68,13 @@ def test_chef_js_has_nested_joints_and_all_states() -> None:
         "tracking",
         "cancelled",
         "error",
+        "happy",
+        "scared",
     ):
         assert f'"{st}"' in chef_js, st
+    assert "detectTone" in chef_js
+    app_js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    assert "mini-waiter" in app_js
 
 
 def test_dev_chef_route_enabled_in_dev_and_disabled_in_prod() -> None:

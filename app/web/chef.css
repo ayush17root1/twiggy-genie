@@ -162,19 +162,38 @@
 .chef-svg .cg-hat { transform-origin: 110px 64px; }
 .chef-svg .cg-brows { transform-origin: 110px 79px; }
 .chef-svg .cg-mouth-smile { opacity: 1; }
+.chef-svg .cg-mouth-beam,
 .chef-svg .cg-mouth-talk,
 .chef-svg .cg-mouth-flat,
-.chef-svg .cg-mouth-wow { opacity: 0; }
+.chef-svg .cg-mouth-wow,
+.chef-svg .cg-mouth-scared { opacity: 0; }
+
+.chef-svg .cg-eyes-norm { opacity: 1; }
+.chef-svg .cg-eyes-happy,
+.chef-svg .cg-eyes-scared { opacity: 0; }
 
 /* Right writing arm default pivot positions */
-#cg-arm-shoulder, .cg-arm-shoulder { transform-origin: 136px 134px; }
-#cg-arm-elbow, .cg-arm-elbow { transform-origin: 160px 154px; }
-#cg-arm-wrist, .cg-arm-wrist { transform-origin: 176px 136px; }
-#cg-pencil, .cg-pencil { transform-origin: 180px 132px; }
+#cg-arm-shoulder, .cg-arm-shoulder { transform-origin: 140px 124px; }
+#cg-arm-elbow, .cg-arm-elbow { transform-origin: 162px 148px; }
+#cg-arm-wrist, .cg-arm-wrist { transform-origin: 178px 132px; }
+#cg-pencil, .cg-pencil { transform-origin: 182px 132px; }
 
 /* Left serving arm */
-#cg-left-shoulder, .cg-left-shoulder { transform-origin: 84px 134px; }
-#cg-left-elbow, .cg-left-elbow { transform-origin: 60px 154px; }
+#cg-left-shoulder, .cg-left-shoulder { transform-origin: 80px 124px; }
+#cg-left-elbow, .cg-left-elbow { transform-origin: 58px 148px; }
+
+@keyframes cgTremble {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-2.5px) rotate(-1deg); }
+  40% { transform: translateX(2.5px) rotate(1deg); }
+  60% { transform: translateX(-2px); }
+  80% { transform: translateX(2px); }
+}
+@keyframes cgInkWrite {
+  0% { stroke-dashoffset: 48; }
+  45%, 85% { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: 0; }
+}
 
 /* ================= KEYFRAMES ================= */
 @keyframes cgBreathe {
@@ -292,8 +311,12 @@
 .chef-stage[data-state="checking"] .cg-mouth-smile { opacity: 0; }
 .chef-stage[data-state="checking"] .cg-mouth-flat { opacity: 1; }
 
-/* 5. Writing: nested right arm writes smoothly onto notepad */
-.chef-stage[data-state="writing"] .cg-arm-shoulder { transform: rotate(-10deg); }
+/* 5. Writing: pocket pad appears, ink lines draw live, arm writes smoothly */
+.chef-stage[data-state="writing"] .cg-prop-pad { opacity: 1; }
+.chef-stage[data-state="writing"] .cg-ink-1 { animation: cgInkWrite 1.4s ease-out infinite; }
+.chef-stage[data-state="writing"] .cg-ink-2 { animation: cgInkWrite 1.4s ease-out 0.28s infinite; }
+.chef-stage[data-state="writing"] .cg-ink-3 { animation: cgInkWrite 1.4s ease-out 0.56s infinite; }
+.chef-stage[data-state="writing"] .cg-arm-shoulder { transform: rotate(-6deg); }
 .chef-stage[data-state="writing"] .cg-arm-elbow {
   animation: cgWriteElbow 0.55s ease-in-out infinite;
 }
@@ -301,9 +324,11 @@
   animation: cgWriteWrist 0.4s ease-in-out infinite;
 }
 .chef-stage[data-state="writing"] .cg-head { transform: rotate(5deg) translateY(3px); }
-.chef-stage[data-state="writing"] .cg-scribble-line { stroke-dashoffset: 0; }
 
-/* 6. Correcting: strikes through and writes new line */
+/* 6. Correcting: pocket pad + quick strike-and-rewrite */
+.chef-stage[data-state="correcting"] .cg-prop-pad { opacity: 1; }
+.chef-stage[data-state="correcting"] .cg-ink-1 { stroke-dashoffset: 0; stroke: #E6511E; }
+.chef-stage[data-state="correcting"] .cg-ink-2 { animation: cgInkWrite 1.1s ease-out infinite; }
 .chef-stage[data-state="correcting"] .cg-arm-shoulder { transform: rotate(-14deg); }
 .chef-stage[data-state="correcting"] .cg-arm-elbow {
   animation: cgWriteElbow 0.42s ease-in-out infinite;
@@ -416,6 +441,32 @@
 .chef-stage[data-state="error"] .cg-mouth-smile { opacity: 0; }
 .chef-stage[data-state="error"] .cg-mouth-flat { opacity: 1; }
 .chef-stage[data-state="error"] .cg-prop-question { opacity: 1; }
+
+/* 15. Happy (compliment received): beaming smile, squinted joyful eyes, sparkles */
+.chef-stage[data-state="happy"] .cg-eyes-norm { opacity: 0; }
+.chef-stage[data-state="happy"] .cg-eyes-happy { opacity: 1; }
+.chef-stage[data-state="happy"] .cg-mouth-smile { opacity: 0; }
+.chef-stage[data-state="happy"] .cg-mouth-beam { opacity: 1; }
+.chef-stage[data-state="happy"] .cg-prop-sparkle { opacity: 1; }
+.chef-stage[data-state="happy"] .cg-head { animation: cgHeadNod 0.75s ease-in-out 2; }
+.chef-stage[data-state="happy"] .cg-body-root { animation: cgHappyBounce 0.7s cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* 16. Scared (harsh/angry tone): wide eyes, tense brows, sweat drop, gentle tremble */
+.chef-stage[data-state="scared"] .cg-eyes-norm { opacity: 0; }
+.chef-stage[data-state="scared"] .cg-eyes-scared { opacity: 1; }
+.chef-stage[data-state="scared"] .cg-mouth-smile { opacity: 0; }
+.chef-stage[data-state="scared"] .cg-mouth-scared { opacity: 1; }
+.chef-stage[data-state="scared"] .cg-prop-sweat { opacity: 1; }
+.chef-stage[data-state="scared"] .cg-brows { transform: translateY(-4px) rotate(6deg); }
+.chef-stage[data-state="scared"] .cg-arm-shoulder { transform: rotate(-42deg); }
+.chef-stage[data-state="scared"] .cg-left-shoulder { transform: rotate(42deg); }
+.chef-stage[data-state="scared"] .cg-body-root { animation: cgTremble 0.32s ease-in-out 3; }
+
+.chef-state-pill.is-alert {
+  background: var(--err-bg);
+  color: var(--err-text);
+  border-color: rgba(157, 36, 31, 0.25);
+}
 
 /* ================= STATUS + LINED HTML NOTEPAD ================= */
 .chef-desk {
