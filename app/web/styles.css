@@ -1302,6 +1302,110 @@ h2 { font-size: 1.18rem; }
   from { transform: scale(1.06) rotate(-4deg); }
   to { transform: scale(1.14) rotate(4deg); }
 }
+/* ================= Photorealistic Animated Dish Cards (Ken Burns + Steam) ================= */
+.dish-card.has-photo {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.dish-card-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: linear-gradient(135deg, #1e1928, #2d2030);
+}
+.dish-photo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transform-origin: center center;
+  animation: photoKenBurns 11s ease-in-out infinite alternate;
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), filter 0.35s ease;
+}
+.dish-card.has-photo:nth-child(2n) .dish-photo-img { animation-delay: -3.5s; }
+.dish-card.has-photo:nth-child(3n) .dish-photo-img { animation-delay: -7s; }
+.dish-card.has-photo:hover .dish-photo-img,
+.dish-card.has-photo:focus-within .dish-photo-img {
+  transform: scale(1.1) !important;
+  filter: saturate(1.12) contrast(1.04);
+}
+@keyframes photoKenBurns {
+  0% { transform: scale(1) translate3d(0, 0, 0); }
+  100% { transform: scale(1.08) translate3d(-1.5%, -1.5%, 0); }
+}
+.dish-photo-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgba(11, 10, 14, 0.78) 0%,
+    rgba(11, 10, 14, 0.14) 48%,
+    rgba(11, 10, 14, 0.25) 100%
+  );
+  pointer-events: none;
+}
+.steam-wrap.on-photo {
+  top: auto;
+  bottom: 14px;
+  left: 50%;
+  width: 68px;
+  height: 46px;
+}
+.steam-wrap.on-photo .steam-wisp {
+  stroke: rgba(255, 250, 240, 0.85);
+  stroke-width: 2.2;
+  opacity: 0.42;
+}
+.dish-card.has-photo:hover .steam-wrap.on-photo .steam-wisp {
+  opacity: 0.85;
+}
+.dish-photo-price {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 0.22rem 0.62rem;
+  border-radius: 999px;
+  background: rgba(11, 10, 14, 0.78);
+  border: 1px solid rgba(255, 190, 59, 0.55);
+  color: #ffbe3b;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 0.86rem;
+  backdrop-filter: blur(8px);
+}
+.dish-photo-status {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  padding: 0.18rem 0.54rem;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  backdrop-filter: blur(8px);
+}
+.dish-photo-status.is-open {
+  background: rgba(54, 226, 156, 0.22);
+  color: #7bf5c2;
+  border: 1px solid rgba(54, 226, 156, 0.5);
+}
+.dish-photo-status.is-closed {
+  background: rgba(17, 15, 23, 0.72);
+  color: #d6cddf;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.dish-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.46rem;
+  padding: 0.9rem 0.95rem 0.95rem;
+  flex: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dish-photo-img { animation: none !important; }
+}
 .view-menu-btn {
   font-size: 0.74rem;
   padding: 0.36rem 0.62rem;

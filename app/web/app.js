@@ -1227,6 +1227,29 @@
     return svg;
   }
 
+  function pickCategoryPhoto(dishName, cuisine) {
+    const n = String(dishName || "").toLowerCase();
+    const c = String(cuisine || "").toLowerCase();
+    if (/biryani|pulao|hyderabadi|dum rice/.test(n)) return "/static/photos/biryani.jpg";
+    if (/dosa|idli|uttapam|vada|sambar|pongal|mysore/.test(n)) return "/static/photos/south_indian.jpg";
+    if (/noodle|ramen|momo|chow|hakka|manchurian|fried rice|wonton|dimsum/.test(n)) return "/static/photos/chinese_noodles.jpg";
+    if (/crab|prawn|fish|shrimp|coastal|lobster|squid|seafood/.test(n)) return "/static/photos/seafood.jpg";
+    if (/gulab|jamun|rasmalai|kheer|halwa|brownie|cake|ice cream|pastry|waffle|dessert|sweet|laddu|barfi|jalebi|kulfi/.test(n)) return "/static/photos/dessert.jpg";
+    if (/salad|quinoa|millet|sprouts|bowl|oat|detox|smoothie|healthy|avocado/.test(n)) return "/static/photos/healthy_bowl.jpg";
+    if (/chaat|puri|samosa|kachori|pav|bhaji|bhel|tikki|roll|kathi|frankie|dabeli|vada pav/.test(n)) return "/static/photos/street_chaat.jpg";
+    if (/tikka|kebab|tandoor|seekh|wing|grill|bbq|skewer/.test(n)) return "/static/photos/tikka_tandoori.jpg";
+    if (/thali|platter/.test(n)) return "/static/photos/thali.jpg";
+    if (/paneer|butter|masala|curry|dal|korma|kadai|makhani|palak|chole|rajma|naan|roti|mutton|chicken/.test(n)) return "/static/photos/curry_paneer.jpg";
+    if (c.includes("biryani")) return "/static/photos/biryani.jpg";
+    if (c.includes("south indian")) return "/static/photos/south_indian.jpg";
+    if (c.includes("chinese")) return "/static/photos/chinese_noodles.jpg";
+    if (c.includes("seafood")) return "/static/photos/seafood.jpg";
+    if (c.includes("dessert")) return "/static/photos/dessert.jpg";
+    if (c.includes("healthy")) return "/static/photos/healthy_bowl.jpg";
+    if (c.includes("street")) return "/static/photos/street_chaat.jpg";
+    return "/static/photos/thali.jpg";
+  }
+
   function renderExploreCards(cards, { fullMode = false, cityLabel = "", totalKitchens = 0, hiddenNote = "" } = {}) {
     const grid = el("explore-grid");
     const summary = el("explore-summary");
@@ -1243,40 +1266,44 @@
     }
 
     for (const { rest, dish } of cards) {
-      const card = mk("article", "dish-card");
-      const top = mk("div", "dish-card-top");
+      const card = mk("article", "dish-card has-photo");
+      const media = mk("div", "dish-card-media");
+      const img = document.createElement("img");
+      img.className = "dish-photo-img";
+      img.src = pickCategoryPhoto(dish.name, rest.cuisine);
+      img.alt = dish.name;
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.addEventListener("error", () => {
+        img.classList.add("hidden");
+      });
+      media.appendChild(img);
+      media.appendChild(mk("div", "dish-photo-scrim"));
 
-      const leftGroup = mk("div", "");
-      leftGroup.style.display = "flex";
-      leftGroup.style.gap = "0.7rem";
-      leftGroup.style.alignItems = "flex-start";
+      const isHot = Number(dish.spice_level || 0) >= 1 || /biryani|curry|masala|tikka|noodle|soup|dosa|dal|paneer|roti|naan|kadai|korma|fry|momo|ramen|rice|roll|pulao|chai|coffee|prawn|fish|crab/i.test(dish.name || "");
+      if (isHot) {
+        const steam = createSteamSvg();
+        steam.classList.add("on-photo");
+        media.appendChild(steam);
+      }
+      media.appendChild(mk("span", "dish-photo-price", `₹${dish.price}`));
+      media.appendChild(mk("span", `dish-photo-status ${rest.is_open ? "is-open" : "is-closed"}`, rest.is_open ? "OPEN" : "CLOSED"));
+      card.appendChild(media);
 
-      const emblem = mk("div", "dish-card-emblem is-plate");
-      const isHot = Number(dish.spice_level || 0) >= 1 || /biryani|curry|masala|tikka|noodle|soup|dosa|dal|paneer|roti|naan|kadai|korma|fry|momo|ramen|rice|roll|pulao|chai|coffee/i.test(dish.name || "");
-      if (isHot) emblem.appendChild(createSteamSvg());
-      emblem.appendChild(createDishPlateSvg(dish.name, rest.cuisine));
-      leftGroup.appendChild(emblem);
-
-      const titleWrap = mk("div", "");
-      titleWrap.appendChild(mk("div", "dish-card-title", dish.name));
-      titleWrap.appendChild(mk("div", "dish-card-rest", `${rest.name} · ${rest.cuisine} · ${rest.eta_minutes} min`));
-      leftGroup.appendChild(titleWrap);
-
-      top.appendChild(leftGroup);
-      top.appendChild(mk("div", "dish-card-price", `₹${dish.price}`));
-      card.appendChild(top);
+      const body = mk("div", "dish-card-body");
+      body.appendChild(mk("div", "dish-card-title", dish.name));
+      body.appendChild(mk("div", "dish-card-rest", `${rest.name} · ${rest.cuisine} · ${rest.eta_minutes} min`));
 
       const meta = mk("div", "dish-card-meta");
       meta.appendChild(mk("span", "dt-badge", formatVegLabel(dish.veg_type)));
       if (dish.jain_friendly) meta.appendChild(mk("span", "dt-badge is-jain", "Jain"));
       meta.appendChild(mk("span", "dt-badge", `Spice ${dish.spice_level ?? 0}/5`));
-      meta.appendChild(mk("span", `dt-badge ${rest.is_open ? "is-jain" : ""}`, rest.is_open ? "Open" : "Closed"));
-      card.appendChild(meta);
+      body.appendChild(meta);
 
       const allgText = Array.isArray(dish.allergens)
         ? (dish.allergens.length ? `Allergens: ${dish.allergens.join(", ")}` : "Allergens: none listed")
         : "Allergens: unknown (blocked)";
-      card.appendChild(mk("div", "dish-card-allergens", allgText));
+      body.appendChild(mk("div", "dish-card-allergens", allgText));
 
       const actions = mk("div", "dish-card-actions");
       const askBtn = mk("button", "primary-btn ask-genie-btn", "Ask Genie about this");
@@ -1308,7 +1335,8 @@
         actions.appendChild(menuBtn);
       }
 
-      card.appendChild(actions);
+      body.appendChild(actions);
+      card.appendChild(body);
       grid.appendChild(card);
     }
   }
