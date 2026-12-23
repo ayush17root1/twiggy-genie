@@ -200,7 +200,7 @@ class OpenAICompatibleProvider:
                 )
                 if not retryable or attempt >= self.max_retries:
                     raise
-                await asyncio.sleep(1.0 * (2**attempt))
+                await asyncio.sleep(4.0 * (2**attempt))
 
         if last_exc is not None:
             raise last_exc

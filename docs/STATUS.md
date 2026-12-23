@@ -14,10 +14,11 @@
 - **Phase 7 (`f445b1c`):** Independent `evals/checker.py` (AST zero `app/` imports), 12 adversarial cases, resumable `scripts/run_evals.py`, saved `FakeLLM` harness smoke test (`52` cases, `0` safety violations, `39/52` task pass).
 - **Phase 8 (`a28a73d`):** G1 live SSE trace + Gemini streamed delta `extra_content` assembler, G2 `GET /api/profile/favorites` + "Your usuals" chips with MCP re-validation, G3 live SSE order-status card inside chat.
 - **Phase 9 (`cf80032`):** Complete `README.md`, `docs/ARCHITECTURE.md`, expanded `docs/DECISIONS.md` (20 decisions), `evals/hinglish_cases.json`.
-- **Phase 10 (Final Audit):** `docs/AUDIT.md` (requirement → file → test matrix), full git history secret/forbidden-file scan, final `ruff` + `pytest` verification.
+- **Phase 10 (`6aadcc8`):** `docs/AUDIT.md` (requirement → file → test matrix), full git history secret/forbidden-file scan, final `ruff` + `pytest` verification.
+- **Post-Audit Live Evals:** Completed full 52-case live eval run on `gemini` / `gemini-3.5-flash-lite` (`evals/results/live_gemini_3_5_flash_lite.{jsonl,summary.json}`): **48/52 (92.3%) passed, 0 safety violations**; added HTTP `429`/`502` upstream error handling (`app/api/genie.py`), `4s` retry backoff (`app/genie/providers.py`), `gemini-3.5-flash-lite` default (`app/config.py`) and pricing row (`scripts/run_evals.py`), and updated `README.md`.
 
 ## Pending User Actions (External Accounts / Keys)
 1. Deploy Neon Postgres + Render Blueprint per `docs/DEPLOY.md` and run live `/health`, `/api/eval/token`, and `/mcp` smoke tests.
 2. Verify live `/mcp` in MCP Inspector / Cursor / Claude Desktop.
-3. Add a live LLM key locally and run `scripts/run_evals.py` to replace/complement the `FakeLLM` smoke test in `README.md`.
-4. Record and link a demo GIF/video in `README.md`.
+3. Record and link a demo GIF/video in `README.md`.
+4. Ensure any previously screenshot-exposed `AQ.` Gemini keys are deleted/revoked in Google AI Studio.

@@ -4,8 +4,9 @@ import json
 from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
+from openai import APIStatusError, RateLimitError
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -123,9 +124,25 @@ async def send_chat_message(
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> dict[str, Any]:
     agent = _get_agent(request)
-    res = await agent.run_turn(
-        db, session_id=session_id, user_id=user_id, user_message=body.message
-    )
+    try:
+        res = await agent.run_turn(
+            db, session_id=session_id, user_id=user_id, user_message=body.message
+        )
+    except RateLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="LLM_RATE_LIMITED: Upstream model rate limit hit. Try again shortly.",
+        ) from exc
+    except APIStatusError as exc:
+        if exc.status_code == 429:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="LLM_RATE_LIMITED: Upstream model rate limit hit. Try again shortly.",
+            ) from exc
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"LLM_PROVIDER_ERROR: Upstream status {exc.status_code}.",
+        ) from exc
     return {
         "session_id": res.session_id,
         "state": res.state,

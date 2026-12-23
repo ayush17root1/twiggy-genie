@@ -20,7 +20,7 @@ Every brief requirement from [docs/SPEC.md §1](SPEC.md) mapped to its implement
 | M3 | Remote MCP server (`mcp==2.4.0`), `ToolAnnotations`, coded `ToolError`s, `place_order` requires valid unexpired single-use confirmation ID | `app/mcp_server/{server,schemas}.py`, `app/commerce/orders.py` | `tests/test_mcp_server.py`, `tests/test_commerce_api.py::test_concurrent_double_place_order_creates_exactly_one_order` | ✅ Verified locally (MCP Inspector check pending after deploy) |
 | M4 | Genie agent over `/mcp`, multi-turn, one clarifying question when ambiguous, preview card + explicit `"yes"` gate (`place_order` hidden from model) | `app/genie/{agent,mcp_client,providers,history,token_store}.py`, `app/api/genie.py` | `tests/test_genie.py` (7 suites) | ✅ Verified with `FakeLLM` |
 | M5 | Code-level guardrails: allergens, diet, `> ₹2,000` double confirm, prompt-injection stripping, deterministic parser overrides, `textContent`-only UI | `app/safety/*`, `app/commerce/catalog.py`, `app/genie/agent.py`, `app/web/app.js` | `tests/test_safety.py` (112 tests incl. AST & 3,000-dish sweep), `tests/test_genie.py` (malicious model + XSS scan), `tests/test_mcp_server.py` (all 8 injection fixtures) | ✅ Verified |
-| M6 | End-to-end eval harness (25+ intents + adversarial), independent checker (no `app/` imports), JSONL resume, cost/latency report | `evals/checker.py`, `evals/adversarial_cases.json`, `scripts/run_evals.py`, `evals/results/smoke_fake_2026-12-23.*` | `tests/test_evals.py` (AST check, detectors, live runner + `--resume`) | ⚠️ Harness smoke-tested (`FakeLLM`, 0 violations, 39/52); live LLM eval run pending user API key |
+| M6 | End-to-end eval harness (25+ intents + adversarial), independent checker (no `app/` imports), JSONL resume, cost/latency report | `evals/checker.py`, `evals/adversarial_cases.json`, `scripts/run_evals.py`, `evals/results/live_gemini_3_5_flash_lite.*`, `evals/results/smoke_fake_2026-12-23.*` | `tests/test_evals.py` (AST check, detectors, live runner + `--resume`) | ✅ Verified live (`gemini-3.5-flash-lite`: 48/52 = 92.3%, 0 violations) + `FakeLLM` smoke baseline (39/52, 0 violations) |
 
 ## Good to Have (G1–G3) & Bonus
 
@@ -35,5 +35,5 @@ Every brief requirement from [docs/SPEC.md §1](SPEC.md) mapped to its implement
 ## Deployment & External Checks Pending User Action
 1. Create Neon Postgres (`ap-southeast-1`) and Render Blueprint from `render.yaml` using [docs/DEPLOY.md](DEPLOY.md), then run post-deploy smoke tests.
 2. Connect MCP Inspector (or Cursor / Claude Desktop) to the live `/mcp` URL and verify all 8 tools + fake-id rejection.
-3. Add a live LLM key (`GEMINI_API_KEY`, `GROQ_API_KEY`, or `OPENROUTER_API_KEY`) locally, run `scripts/run_evals.py --limit 40 --include-adversarial --resume`, and update the README eval table with real LLM numbers.
-4. Record a 3-minute demo GIF/video and link it at the top of `README.md`.
+3. Record a 3-minute demo GIF/video and link it at the top of `README.md`.
+4. Delete/revoke any earlier screenshot-exposed `AQ.` Gemini API keys in Google AI Studio.

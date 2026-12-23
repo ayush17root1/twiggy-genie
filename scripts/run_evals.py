@@ -28,6 +28,7 @@ from evals.checker import RawCatalog, check_case_result
 # Dated paid-tier equivalent pricing table (USD per 1M tokens) for cost reporting.
 PRICING_DATE = "2026-12-23"
 PRICE_TABLE_USD_PER_1M: dict[str, tuple[float, float]] = {
+    "gemini-3.5-flash-lite": (0.10, 0.40),
     "gemini-2.5-flash": (0.30, 2.50),
     "gemini-2.0-flash": (0.10, 0.40),
     "llama-3.3-70b-versatile": (0.59, 0.79),
