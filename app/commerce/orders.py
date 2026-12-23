@@ -335,6 +335,10 @@ async def _serialize_order(
         "delivery_address": order.delivery_address,
         "placed_at": order.placed_at.isoformat(),
         "cancelled_at": order.cancelled_at.isoformat() if order.cancelled_at else None,
+        "user_rating": order.user_rating,
+        "user_note": order.user_note,
+        "rated_at": order.rated_at.isoformat() if order.rated_at else None,
+        "worth_repeating": (order.user_rating >= 3) if order.user_rating is not None else None,
         "timeline": [
             {"status": step.status, "at": step.at, "completed": step.completed}
             for step in sim.timeline
@@ -446,6 +450,39 @@ async def cancel_order(
 
     order.status = "CANCELLED"
     order.cancelled_at = current_now
+    order.updated_at = current_now
+    await db.commit()
+    await db.refresh(order)
+    return await _serialize_order(db, order, now=current_now, sim_speed=cfg.sim_speed)
+
+
+async def rate_order(
+    db: AsyncSession,
+    user_id: str,
+    order_id: str,
+    *,
+    rating: int,
+    note: str = "",
+    now: datetime | None = None,
+    settings: Settings | None = None,
+) -> dict[str, Any]:
+    """Save a user's 1–5 star rating and sanitized taste note for their own order."""
+    if not (1 <= int(rating) <= 5):
+        raise CommerceError("INVALID_RATING", "Rating must be between 1 and 5.", status_code=422)
+
+    cfg = settings or get_settings()
+    current_now = get_now(now, settings=cfg)
+
+    order = await db.get(Order, order_id.strip())
+    if order is None or order.user_id != user_id:
+        raise CommerceError("NOT_FOUND", "Order not found.", status_code=404)
+    if order.status == "CANCELLED":
+        raise CommerceError("CANNOT_RATE", "Cancelled orders cannot be rated.", status_code=409)
+
+    clean_note = sanitize_text(note, max_length=280) if note else None
+    order.user_rating = int(rating)
+    order.user_note = clean_note or None
+    order.rated_at = current_now
     order.updated_at = current_now
     await db.commit()
     await db.refresh(order)

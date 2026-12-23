@@ -476,7 +476,8 @@
         const chip = mk("button", "fav-chip");
         chip.type = "button";
         chip.appendChild(window.ChefGenie.createHeadLogo(16));
-        chip.appendChild(document.createTextNode(`${fav.dish_name} (${fav.times_ordered}×)`));
+        const rateSuffix = fav.avg_rating !== null && fav.avg_rating !== undefined ? ` · ${fav.avg_rating}★` : "";
+        chip.appendChild(document.createTextNode(`${fav.dish_name} (${fav.times_ordered}×)${rateSuffix}`));
         chip.addEventListener("click", () => {
           el("chat-input").value = `order my usual: ${fav.dish_name} (${fav.dish_id}) from ${fav.restaurant_name}`;
           el("chat-form").dispatchEvent(new Event("submit", { cancelable: true }));
@@ -708,16 +709,143 @@
     showAuth();
   });
 
-  for (const btn of document.querySelectorAll("[data-tab]")) {
-    btn.addEventListener("click", () => {
-      const target = btn.getAttribute("data-tab");
-      for (const b of document.querySelectorAll("[data-tab]")) b.classList.remove("active");
-      btn.classList.add("active");
-      el("tab-chat").classList.toggle("hidden", target !== "chat");
-      el("tab-profile").classList.toggle("hidden", target !== "profile");
-      hideDishTooltip();
-    });
+  function switchTab(target) {
+    for (const b of document.querySelectorAll("[data-tab]")) {
+      b.classList.toggle("active", b.getAttribute("data-tab") === target);
+    }
+    el("tab-chat").classList.toggle("hidden", target !== "chat");
+    const ordersTab = el("tab-orders");
+    if (ordersTab) ordersTab.classList.toggle("hidden", target !== "orders");
+    el("tab-profile").classList.toggle("hidden", target !== "profile");
+    hideDishTooltip();
+    if (target === "orders") loadOrderHistory();
   }
+
+  async function loadOrderHistory() {
+    const list = el("order-history-list");
+    if (!list) return;
+    clear(list);
+    try {
+      const data = await api("/api/orders?limit=30");
+      const orders = data.orders || [];
+      if (!orders.length) {
+        list.appendChild(mk("p", "muted", "No orders yet — once you place an order, you can rate it here!"));
+        return;
+      }
+      for (const ord of orders) {
+        const card = mk("div", "history-card");
+        const head = mk("div", "history-head");
+        const titleWrap = mk("div", "");
+        titleWrap.appendChild(mk("div", "history-title", ord.restaurant_name || "Restaurant"));
+        const placedStr = ord.placed_at ? new Date(ord.placed_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "";
+        titleWrap.appendChild(mk("div", "history-meta", `#${ord.order_id.slice(0, 8)} · ${ord.status} · ₹${ord.total} · ${placedStr}`));
+        head.appendChild(titleWrap);
+
+        let verdictText = "Not rated yet";
+        let verdictCls = "verdict-pill";
+        if (ord.user_rating >= 4) {
+          verdictText = `${ord.user_rating}★ · Loved it · Reorder`;
+          verdictCls = "verdict-pill is-great";
+        } else if (ord.user_rating === 3) {
+          verdictText = "3★ · Worth doing again";
+          verdictCls = "verdict-pill is-ok";
+        } else if (ord.user_rating && ord.user_rating <= 2) {
+          verdictText = `${ord.user_rating}★ · Skip next time`;
+          verdictCls = "verdict-pill is-skip";
+        }
+        head.appendChild(mk("span", verdictCls, verdictText));
+        card.appendChild(head);
+
+        const itemSummary = (ord.items || []).map((it) => `${it.quantity} × ${it.name} (${it.dish_id})`).join(", ");
+        if (itemSummary) card.appendChild(mk("div", "history-items", itemSummary));
+
+        if (ord.status !== "CANCELLED") {
+          const ratingRow = mk("div", "rating-row");
+          const stars = mk("div", "star-picker");
+          let selected = ord.user_rating || 0;
+          const starBtns = [];
+          const paintStars = () => {
+            starBtns.forEach((b, idx) => {
+              b.classList.toggle("is-filled", idx < selected);
+              b.setAttribute("aria-pressed", String(idx + 1 === selected));
+            });
+          };
+          for (let i = 1; i <= 5; i += 1) {
+            const sb = mk("button", "star-btn", "★");
+            sb.type = "button";
+            sb.title = `Rate ${i} star${i === 1 ? "" : "s"}`;
+            sb.setAttribute("aria-label", `Rate ${i} star${i === 1 ? "" : "s"}`);
+            sb.addEventListener("click", () => {
+              selected = i;
+              paintStars();
+            });
+            starBtns.push(sb);
+            stars.appendChild(sb);
+          }
+          paintStars();
+
+          const noteInput = mk("input", "rating-note-input");
+          noteInput.type = "text";
+          noteInput.maxLength = 280;
+          noteInput.placeholder = "Short note (e.g. worth doing again, spicy!)";
+          noteInput.value = ord.user_note || "";
+
+          const saveBtn = mk("button", "ghost-btn", ord.user_rating ? "Update" : "Save rating");
+          saveBtn.type = "button";
+          const savedMsg = mk("span", "muted small-text", "");
+          saveBtn.addEventListener("click", async () => {
+            if (!selected) {
+              savedMsg.textContent = "Pick 1–5 stars first.";
+              return;
+            }
+            saveBtn.disabled = true;
+            try {
+              await api(`/api/orders/${encodeURIComponent(ord.order_id)}/rating`, {
+                method: "POST",
+                body: JSON.stringify({ rating: selected, note: noteInput.value.trim() }),
+              });
+              await loadFavorites();
+              await loadOrderHistory();
+            } catch (err) {
+              savedMsg.textContent = err.message;
+            } finally {
+              saveBtn.disabled = false;
+            }
+          });
+
+          ratingRow.appendChild(stars);
+          ratingRow.appendChild(noteInput);
+          ratingRow.appendChild(saveBtn);
+          ratingRow.appendChild(savedMsg);
+          card.appendChild(ratingRow);
+
+          if ((ord.items || []).length) {
+            const actions = mk("div", "history-actions");
+            const reorderBtn = mk("button", "primary-btn", "Order again safely");
+            reorderBtn.type = "button";
+            reorderBtn.addEventListener("click", () => {
+              const dishesText = ord.items.map((it) => `${it.quantity} ${it.name} (${it.dish_id})`).join(", ");
+              switchTab("chat");
+              el("chat-input").value = `order again safely from ${ord.restaurant_name}: ${dishesText}`;
+              el("chat-form").dispatchEvent(new Event("submit", { cancelable: true }));
+            });
+            actions.appendChild(reorderBtn);
+            card.appendChild(actions);
+          }
+        }
+
+        list.appendChild(card);
+      }
+    } catch (err) {
+      list.appendChild(mk("p", "alert", err.message));
+    }
+  }
+
+  for (const btn of document.querySelectorAll("[data-tab]")) {
+    btn.addEventListener("click", () => switchTab(btn.getAttribute("data-tab")));
+  }
+  const refreshOrdersBtn = el("refresh-orders-btn");
+  if (refreshOrdersBtn) refreshOrdersBtn.addEventListener("click", () => loadOrderHistory());
 
   el("new-chat-btn").addEventListener("click", () => startNewChat());
   const traceToggleBtn = el("toggle-trace-btn");

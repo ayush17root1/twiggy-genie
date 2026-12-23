@@ -311,11 +311,18 @@ class GenieAgent:
             f"allergens={profile.allergens or []}, default_budget={profile.default_budget}."
         )
         if favorites:
-            fav_text = "; ".join(
-                f"{f['dish_name']} ({f['dish_id']}) from {f['restaurant_name']} "
-                f"x{f['times_ordered']}"
-                for f in favorites
-            )
+            fav_parts = []
+            for f in favorites:
+                desc = (
+                    f"{f['dish_name']} ({f['dish_id']}) from {f['restaurant_name']} "
+                    f"x{f['times_ordered']}"
+                )
+                if f.get("avg_rating") is not None:
+                    desc += f", user rated {f['avg_rating']}★ (worth repeating)"
+                if f.get("last_note"):
+                    desc += f" note='{f['last_note']}'"
+                fav_parts.append(desc)
+            fav_text = "; ".join(fav_parts)
             profile_summary += f" Past favourites (re-validate before adding): {fav_text}."
 
         msgs: list[dict[str, Any]] = [

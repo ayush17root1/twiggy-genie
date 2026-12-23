@@ -261,4 +261,5 @@ python -m scripts.run_evals \
 - **Bonus:**
   - **Hinglish:** parser vocabulary + eval cases ([evals/hinglish_cases.json](evals/hinglish_cases.json)) ✅
   - **Voice ordering (speech in & out):** Web Speech API (`en-IN` / `hi-IN`) + `speechSynthesis` with replay button & text fallback ([app/web/voice.js](app/web/voice.js)); never bypasses cart preview or `"yes"` confirmation ✅
+  - **Taste Memory (Order History + 1–5★ Ratings):** Rate past orders with notes, flag `3★+` dishes as worth doing again (and skip `≤ 2★` from favorites), and 1-click **Order again safely** re-validated over MCP ([app/commerce/orders.py](app/commerce/orders.py), [app/genie/memory.py](app/genie/memory.py)) ✅
   - Weather/time suggestions and group orders: future work.

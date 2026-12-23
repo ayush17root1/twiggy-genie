@@ -13,6 +13,7 @@ from app.api.schemas import (
     AddCartItemRequest,
     DietLiteral,
     PlaceOrderRequest,
+    RateOrderRequest,
     TightenConstraintsRequest,
 )
 from app.auth.deps import get_optional_user_id, require_current_user_id
@@ -29,6 +30,7 @@ from app.commerce.orders import (
     list_orders,
     place_order,
     preview_order,
+    rate_order,
     track_order,
 )
 from app.config import (
@@ -229,6 +231,16 @@ async def api_cancel_order(
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> dict[str, Any]:
     return await cancel_order(db, user_id, order_id=order_id)
+
+
+@router.post("/api/orders/{order_id}/rating")
+async def api_rate_order(
+    order_id: str,
+    body: RateOrderRequest,
+    user_id: str = Depends(require_current_user_id),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> dict[str, Any]:
+    return await rate_order(db, user_id, order_id=order_id, rating=body.rating, note=body.note)
 
 
 @router.get("/api/orders/{order_id}/events")

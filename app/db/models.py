@@ -240,6 +240,10 @@ class Order(Base):
         CheckConstraint("total >= 0", name="nonneg_total"),
         CheckConstraint("subtotal >= 0", name="nonneg_subtotal"),
         CheckConstraint("delivery_fee >= 0", name="nonneg_delivery_fee"),
+        CheckConstraint(
+            "user_rating IS NULL OR (user_rating >= 1 AND user_rating <= 5)",
+            name="valid_user_rating",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
@@ -263,6 +267,9 @@ class Order(Base):
         DateTime(timezone=True), default=utcnow, nullable=False
     )
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    user_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    user_note: Mapped[str | None] = mapped_column(String(280), nullable=True)
+    rated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )

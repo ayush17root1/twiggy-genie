@@ -102,6 +102,11 @@ class PlaceOrderRequest(BaseModel):
     confirm_high_value: bool = False
 
 
+class RateOrderRequest(BaseModel):
+    rating: int = Field(..., ge=1, le=5)
+    note: str = Field(default="", max_length=280)
+
+
 class SearchQueryParams(BaseModel):
     city: str | None = None
     query: str | None = None

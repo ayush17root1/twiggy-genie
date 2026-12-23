@@ -36,6 +36,7 @@
 
     <nav id="nav-bar" class="nav-bar hidden">
       <button type="button" data-tab="chat" class="tab-btn active">Genie Studio</button>
+      <button type="button" data-tab="orders" class="tab-btn">My Orders</button>
       <button type="button" data-tab="profile" class="tab-btn">Profile &amp; Tokens</button>
       <button type="button" id="logout-btn" class="ghost-btn">Log out</button>
     </nav>
@@ -183,6 +184,21 @@
             <div class="quick-prompts" id="quick-prompts"></div>
           </div>
         </aside>
+      </div>
+    </section>
+
+    <section id="tab-orders" class="orders-layout hidden">
+      <div class="card spotlight-card">
+        <div class="panel-head">
+          <div>
+            <h2>My Orders &amp; Taste Memory</h2>
+            <div class="muted small-text">Rate orders 1–5★ — Chef Genie remembers what&rsquo;s worth doing again (3★+) and skips low-rated dishes.</div>
+          </div>
+          <button type="button" id="refresh-orders-btn" class="ghost-btn">Refresh</button>
+        </div>
+        <div id="order-history-list" class="order-history-list">
+          <p class="muted">No orders yet.</p>
+        </div>
       </div>
     </section>
 
