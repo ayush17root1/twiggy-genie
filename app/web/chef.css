@@ -1,0 +1,538 @@
+/* Chef Genie — original flat-vector chef-waiter component & lined HTML notepad.
+ * Uses only existing app palette (#FAF6F0, #E6511E, #1B6B45, #D99216, #1C1613).
+ * Animates transforms, opacity, and SVG stroke-dashoffset only (no layout thrash).
+ */
+
+.chef-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: 186px minmax(0, 1fr);
+  gap: 0.9rem;
+  align-items: center;
+  background: linear-gradient(135deg, rgba(255, 253, 249, 0.92), rgba(242, 235, 225, 0.62));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 0.75rem 1rem;
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.chef-stage-compact {
+  grid-template-columns: 150px minmax(0, 1fr);
+  padding: 0.55rem 0.85rem;
+}
+
+.chef-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.chef-figure-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 182px;
+}
+.chef-stage-compact .chef-figure-wrap { height: 146px; }
+
+.chef-svg {
+  width: 100%;
+  height: 100%;
+  max-width: 186px;
+  overflow: visible;
+}
+
+/* All articulated SVG groups pivot strictly around their anatomical joint in viewBox coords */
+.cg-joint {
+  transform-box: view-box;
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+}
+
+.cg-prop {
+  opacity: 0;
+  transform-box: view-box;
+  transition: opacity 0.26s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.cg-stroke-draw {
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  transition: stroke-dashoffset 0.55s ease;
+}
+
+/* Default idle life: gentle breathing, blinking, occasional pencil tap */
+.chef-svg .cg-torso {
+  transform-origin: 110px 180px;
+  animation: cgBreathe 3.4s ease-in-out infinite;
+}
+.chef-svg .cg-eyelids {
+  transform-origin: 110px 88px;
+  animation: cgBlink 4.8s ease-in-out infinite;
+}
+.chef-svg .cg-head { transform-origin: 110px 118px; }
+.chef-svg .cg-hat { transform-origin: 110px 64px; }
+.chef-svg .cg-brows { transform-origin: 110px 79px; }
+.chef-svg .cg-mouth-smile { opacity: 1; }
+.chef-svg .cg-mouth-talk,
+.chef-svg .cg-mouth-flat,
+.chef-svg .cg-mouth-wow { opacity: 0; }
+
+/* Right writing arm default pivot positions */
+#cg-arm-shoulder, .cg-arm-shoulder { transform-origin: 136px 134px; }
+#cg-arm-elbow, .cg-arm-elbow { transform-origin: 160px 154px; }
+#cg-arm-wrist, .cg-arm-wrist { transform-origin: 176px 136px; }
+#cg-pencil, .cg-pencil { transform-origin: 180px 132px; }
+
+/* Left serving arm */
+#cg-left-shoulder, .cg-left-shoulder { transform-origin: 84px 134px; }
+#cg-left-elbow, .cg-left-elbow { transform-origin: 60px 154px; }
+
+/* ================= KEYFRAMES ================= */
+@keyframes cgBreathe {
+  0%, 100% { transform: scaleY(1) translateY(0); }
+  50% { transform: scaleY(1.018) translateY(-1.2px); }
+}
+@keyframes cgBlink {
+  0%, 44%, 48%, 92%, 96%, 100% { transform: scaleY(0); opacity: 0; }
+  46%, 94% { transform: scaleY(1); opacity: 1; }
+}
+@keyframes cgPencilTap {
+  0%, 72%, 100% { transform: rotate(0deg); }
+  78% { transform: rotate(-10deg); }
+  84% { transform: rotate(4deg); }
+  90% { transform: rotate(-7deg); }
+}
+@keyframes cgWave {
+  0%, 100% { transform: rotate(-28deg); }
+  50% { transform: rotate(-52deg); }
+}
+@keyframes cgWriteElbow {
+  0%, 100% { transform: rotate(-10deg); }
+  25% { transform: rotate(-18deg); }
+  50% { transform: rotate(-6deg); }
+  75% { transform: rotate(-16deg); }
+}
+@keyframes cgWriteWrist {
+  0%, 100% { transform: rotate(6deg) translateX(0); }
+  25% { transform: rotate(-8deg) translateX(2px); }
+  50% { transform: rotate(10deg) translateX(-1px); }
+  75% { transform: rotate(-6deg) translateX(2px); }
+}
+@keyframes cgHeadShake {
+  0%, 100% { transform: rotate(0deg) translateX(0); }
+  20% { transform: rotate(-6deg) translateX(-2px); }
+  45% { transform: rotate(6deg) translateX(2px); }
+  70% { transform: rotate(-4deg) translateX(-1px); }
+}
+@keyframes cgHeadNod {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(4px) rotate(3deg); }
+}
+@keyframes cgFlipPage {
+  0%, 100% { transform: scaleX(1); opacity: 0.9; }
+  50% { transform: scaleX(-0.35); opacity: 0.65; }
+}
+@keyframes cgPanToss {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  45% { transform: rotate(-16deg) translateY(-4px); }
+  70% { transform: rotate(6deg) translateY(1px); }
+}
+@keyframes cgBellRing {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-12deg); }
+  40% { transform: rotate(12deg); }
+  60% { transform: rotate(-8deg); }
+  80% { transform: rotate(8deg); }
+}
+@keyframes cgScooterGlide {
+  0% { transform: translateX(-18px); opacity: 0; }
+  20% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { transform: translateX(34px); opacity: 0; }
+}
+@keyframes cgSteam {
+  0% { transform: translateY(4px); opacity: 0; }
+  40% { opacity: 0.7; }
+  100% { transform: translateY(-10px); opacity: 0; }
+}
+
+/* ================= 14 CHEF GENIE STATES ================= */
+
+/* 1. Idle: breathes, blinks, occasionally taps pencil */
+.chef-stage[data-state="idle"] .cg-pencil {
+  animation: cgPencilTap 4.2s ease-in-out infinite;
+}
+
+/* 2. Greeting: waves left hand & smiles warmly */
+.chef-stage[data-state="greeting"] .cg-left-shoulder {
+  transform: rotate(36deg);
+}
+.chef-stage[data-state="greeting"] .cg-left-elbow {
+  animation: cgWave 0.65s ease-in-out infinite;
+}
+.chef-stage[data-state="greeting"] .cg-head {
+  transform: rotate(-4deg);
+}
+
+/* 3. Listening: leans in slightly, pencil poised */
+.chef-stage[data-state="listening"] .cg-body-root {
+  transform: translateY(-2px) scale(1.02);
+}
+.chef-stage[data-state="listening"] .cg-head {
+  transform: rotate(4deg) translateY(2px);
+}
+.chef-stage[data-state="listening"] .cg-arm-shoulder {
+  transform: rotate(-18deg);
+}
+.chef-stage[data-state="listening"] .cg-arm-elbow {
+  transform: rotate(-22deg);
+}
+.chef-stage[data-state="listening"] .cg-mouth-smile { opacity: 0; }
+.chef-stage[data-state="listening"] .cg-mouth-flat { opacity: 1; }
+
+/* 4. Checking the kitchen: flips through a menu, thoughtful brow */
+.chef-stage[data-state="checking"] .cg-prop-menu { opacity: 1; }
+.chef-stage[data-state="checking"] .cg-menu-page {
+  transform-origin: 54px 146px;
+  animation: cgFlipPage 0.75s ease-in-out infinite;
+}
+.chef-stage[data-state="checking"] .cg-left-shoulder { transform: rotate(22deg); }
+.chef-stage[data-state="checking"] .cg-left-elbow { transform: rotate(14deg); }
+.chef-stage[data-state="checking"] .cg-head { transform: rotate(-6deg) translateY(2px); }
+.chef-stage[data-state="checking"] .cg-brows { transform: translateY(-1px) rotate(-3deg); }
+.chef-stage[data-state="checking"] .cg-mouth-smile { opacity: 0; }
+.chef-stage[data-state="checking"] .cg-mouth-flat { opacity: 1; }
+
+/* 5. Writing: nested right arm writes smoothly onto notepad */
+.chef-stage[data-state="writing"] .cg-arm-shoulder { transform: rotate(-10deg); }
+.chef-stage[data-state="writing"] .cg-arm-elbow {
+  animation: cgWriteElbow 0.55s ease-in-out infinite;
+}
+.chef-stage[data-state="writing"] .cg-arm-wrist {
+  animation: cgWriteWrist 0.4s ease-in-out infinite;
+}
+.chef-stage[data-state="writing"] .cg-head { transform: rotate(5deg) translateY(3px); }
+.chef-stage[data-state="writing"] .cg-scribble-line { stroke-dashoffset: 0; }
+
+/* 6. Correcting: strikes through and writes new line */
+.chef-stage[data-state="correcting"] .cg-arm-shoulder { transform: rotate(-14deg); }
+.chef-stage[data-state="correcting"] .cg-arm-elbow {
+  animation: cgWriteElbow 0.42s ease-in-out infinite;
+}
+.chef-stage[data-state="correcting"] .cg-arm-wrist {
+  animation: cgWriteWrist 0.34s ease-in-out infinite;
+}
+.chef-stage[data-state="correcting"] .cg-brows { transform: translateY(-2px); }
+.chef-stage[data-state="correcting"] .cg-head { transform: rotate(-4deg) translateY(2px); }
+.chef-stage[data-state="correcting"] .cg-mouth-smile { opacity: 0; }
+.chef-stage[data-state="correcting"] .cg-mouth-talk { opacity: 1; }
+
+/* 7. Declining: gentle head shake, pencil lowered, writes nothing */
+.chef-stage[data-state="declining"] .cg-head {
+  animation: cgHeadShake 0.62s ease-in-out 2;
+}
+.chef-stage[data-state="declining"] .cg-arm-shoulder { transform: rotate(12deg); }
+.chef-stage[data-state="declining"] .cg-arm-elbow { transform: rotate(8deg); }
+.chef-stage[data-state="declining"] .cg-brows { transform: translateY(2px) rotate(4deg); }
+.chef-stage[data-state="declining"] .cg-mouth-smile { opacity: 0; }
+.chef-stage[data-state="declining"] .cg-mouth-flat { opacity: 1; }
+.chef-stage[data-state="declining"] .cg-prop-shield { opacity: 1; }
+
+/* 8. Asking: raises pencil, tilts head curiously */
+.chef-stage[data-state="asking"] .cg-head { transform: rotate(10deg); }
+.chef-stage[data-state="asking"] .cg-hat { transform: rotate(6deg); }
+.chef-stage[data-state="asking"] .cg-arm-shoulder { transform: rotate(-56deg); }
+.chef-stage[data-state="asking"] .cg-arm-elbow { transform: rotate(-28deg); }
+.chef-stage[data-state="asking"] .cg-brows { transform: translateY(-3px) rotate(-4deg); }
+.chef-stage[data-state="asking"] .cg-prop-question { opacity: 1; }
+
+/* 9. Reading back: holds up the bill and waits for "yes" */
+.chef-stage[data-state="reading_back"] .cg-prop-bill { opacity: 1; }
+.chef-stage[data-state="reading_back"] .cg-left-shoulder { transform: rotate(26deg); }
+.chef-stage[data-state="reading_back"] .cg-left-elbow { transform: rotate(10deg); }
+.chef-stage[data-state="reading_back"] .cg-arm-shoulder { transform: rotate(-10deg); }
+.chef-stage[data-state="reading_back"] .cg-mouth-smile { opacity: 0; }
+.chef-stage[data-state="reading_back"] .cg-mouth-talk { opacity: 1; }
+
+/* 10. Double-checking (> ₹2,000): raises eyebrows high + bill */
+.chef-stage[data-state="double_checking"] .cg-prop-bill { opacity: 1; }
+.chef-stage[data-state="double_checking"] .cg-prop-alert { opacity: 1; }
+.chef-stage[data-state="double_checking"] .cg-brows { transform: translateY(-6px); }
+.chef-stage[data-state="double_checking"] .cg-hat { transform: translateY(-3px) rotate(-3deg); }
+.chef-stage[data-state="double_checking"] .cg-mouth-smile { opacity: 0; }
+.chef-stage[data-state="double_checking"] .cg-mouth-wow { opacity: 1; }
+
+/* 11. Sending: tears ticket & rings kitchen bell */
+.chef-stage[data-state="sending"] .cg-prop-bell {
+  opacity: 1;
+  transform-origin: 184px 96px;
+  animation: cgBellRing 0.45s ease-in-out infinite;
+}
+.chef-stage[data-state="sending"] .cg-arm-shoulder { transform: rotate(-38deg); }
+.chef-stage[data-state="sending"] .cg-arm-elbow { transform: rotate(-18deg); }
+.chef-stage[data-state="sending"] .cg-prop-ticket {
+  opacity: 1;
+  transform: translate(6px, -16px) rotate(-10deg);
+}
+
+/* 12. Confirmed: thumbs up & happy smile */
+.chef-stage[data-state="confirmed"] .cg-prop-thumb { opacity: 1; }
+.chef-stage[data-state="confirmed"] .cg-left-shoulder { transform: rotate(34deg); }
+.chef-stage[data-state="confirmed"] .cg-head { animation: cgHeadNod 0.7s ease-in-out 2; }
+.chef-stage[data-state="confirmed"] .cg-hat { transform: rotate(-4deg) translateY(-2px); }
+
+/* 13. Tracking sub-stages */
+.chef-stage[data-state="tracking"][data-substate="ACCEPTED"] .cg-head {
+  animation: cgHeadNod 0.9s ease-in-out infinite;
+}
+.chef-stage[data-state="tracking"][data-substate="ACCEPTED"] .cg-prop-thumb { opacity: 1; }
+
+.chef-stage[data-state="tracking"][data-substate="PREPARING"] .cg-prop-pan {
+  opacity: 1;
+  transform-origin: 64px 150px;
+  animation: cgPanToss 0.85s ease-in-out infinite;
+}
+.chef-stage[data-state="tracking"][data-substate="PREPARING"] .cg-steam {
+  animation: cgSteam 1.4s ease-in-out infinite;
+}
+
+.chef-stage[data-state="tracking"][data-substate="OUT_FOR_DELIVERY"] .cg-prop-scooter {
+  opacity: 1;
+  animation: cgScooterGlide 2.2s ease-in-out infinite;
+}
+.chef-stage[data-state="tracking"][data-substate="OUT_FOR_DELIVERY"] .cg-left-shoulder {
+  transform: rotate(34deg);
+}
+.chef-stage[data-state="tracking"][data-substate="OUT_FOR_DELIVERY"] .cg-left-elbow {
+  animation: cgWave 0.65s ease-in-out infinite;
+}
+
+.chef-stage[data-state="tracking"][data-substate="DELIVERED"] .cg-prop-cloche { opacity: 1; }
+.chef-stage[data-state="tracking"][data-substate="DELIVERED"] .cg-steam {
+  animation: cgSteam 1.8s ease-in-out infinite;
+}
+.chef-stage[data-state="tracking"][data-substate="DELIVERED"] .cg-head {
+  transform: rotate(-3deg);
+}
+
+/* 14. Cancelled or error: crosses ticket or apologetic shrug */
+.chef-stage[data-state="cancelled"] .cg-prop-cancel { opacity: 1; }
+.chef-stage[data-state="cancelled"] .cg-head { transform: rotate(6deg) translateY(3px); }
+.chef-stage[data-state="cancelled"] .cg-mouth-smile { opacity: 0; }
+.chef-stage[data-state="cancelled"] .cg-mouth-flat { opacity: 1; }
+
+.chef-stage[data-state="error"] .cg-arm-shoulder { transform: rotate(-28deg); }
+.chef-stage[data-state="error"] .cg-left-shoulder { transform: rotate(28deg); }
+.chef-stage[data-state="error"] .cg-brows { transform: translateY(2px) rotate(5deg); }
+.chef-stage[data-state="error"] .cg-mouth-smile { opacity: 0; }
+.chef-stage[data-state="error"] .cg-mouth-flat { opacity: 1; }
+.chef-stage[data-state="error"] .cg-prop-question { opacity: 1; }
+
+/* ================= STATUS + LINED HTML NOTEPAD ================= */
+.chef-desk {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.chef-speech-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.chef-state-pill {
+  font-size: 0.66rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  border: 1px solid rgba(230, 81, 30, 0.25);
+}
+.chef-state-pill.is-safe {
+  background: var(--cardamom-bg);
+  color: var(--cardamom);
+  border-color: rgba(27, 107, 69, 0.25);
+}
+
+.chef-status-text {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.3;
+}
+
+.chef-order-badge {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 0.18rem 0.52rem;
+  border-radius: 8px;
+  background: var(--cardamom-bg);
+  color: var(--cardamom);
+  border: 1px solid rgba(27, 107, 69, 0.25);
+  font-weight: 600;
+}
+
+/* HTML lined-paper notepad beside his writing hand */
+.chef-notepad {
+  position: relative;
+  background-color: #fffdf8;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 23px,
+    rgba(28, 22, 19, 0.09) 23px,
+    rgba(28, 22, 19, 0.09) 24px
+  );
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: 12px;
+  padding: 0.55rem 0.78rem 0.58rem 0.9rem;
+  box-shadow: 0 6px 16px rgba(45, 28, 16, 0.06);
+  min-height: 92px;
+  max-height: 148px;
+  overflow-y: auto;
+}
+
+.chef-notepad-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin-bottom: 0.25rem;
+}
+
+.chef-notepad-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+}
+
+.chef-pad-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: baseline;
+  font-size: 0.8rem;
+  line-height: 24px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.chef-pad-line.is-strike {
+  text-decoration: line-through;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  opacity: 0.52;
+}
+
+.chef-pad-line.is-new {
+  animation: cgLineIn 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes cgLineIn {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.chef-pad-price {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.chef-pad-empty {
+  font-size: 0.78rem;
+  font-style: italic;
+  color: var(--muted);
+  line-height: 24px;
+}
+
+.chef-pad-total {
+  display: flex;
+  justify-content: space-between;
+  border-top: 1px dashed var(--border-strong);
+  margin-top: 0.2rem;
+  padding-top: 0.2rem;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+/* Inline Chef head logo & chat avatar */
+.chef-head-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.chef-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  border: 1px solid rgba(230, 81, 30, 0.24);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-top: 0.15rem;
+}
+
+/* Phone <= 360px / narrow screens: compact strip above input, never covers cart/buttons */
+@media (max-width: 640px) {
+  .chef-stage,
+  .chef-stage-compact {
+    grid-template-columns: 74px minmax(0, 1fr);
+    gap: 0.55rem;
+    padding: 0.45rem 0.65rem;
+  }
+  .chef-figure-wrap,
+  .chef-stage-compact .chef-figure-wrap {
+    height: 76px;
+  }
+  .chef-notepad {
+    min-height: 52px;
+    max-height: 92px;
+    padding: 0.35rem 0.55rem;
+  }
+  .chef-pad-line {
+    font-size: 0.74rem;
+    line-height: 20px;
+  }
+  .chef-status-text {
+    font-size: 0.78rem;
+  }
+}
+
+/* Respect reduced motion: still poses only */
+@media (prefers-reduced-motion: reduce) {
+  .chef-svg *,
+  .chef-stage *,
+  .cg-joint,
+  .cg-prop,
+  .cg-pad-line {
+    animation: none !important;
+    transition: none !important;
+  }
+}
