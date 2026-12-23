@@ -38,11 +38,14 @@
 
     <nav id="nav-bar" class="nav-bar hidden">
       <button type="button" data-tab="chat" class="tab-btn active">Genie Studio</button>
+      <button type="button" data-tab="explore" class="tab-btn">Explore Menu</button>
       <button type="button" data-tab="orders" class="tab-btn">My Orders</button>
       <button type="button" data-tab="groups" class="tab-btn">Group Order</button>
       <button type="button" data-tab="profile" class="tab-btn">Profile &amp; Tokens</button>
+      <button type="button" id="reset-session-btn" class="ghost-btn" title="Clear session and pick a new profile">Reset Session</button>
       <button type="button" id="logout-btn" class="ghost-btn">Log out</button>
     </nav>
+    <button type="button" id="theme-toggle-btn" class="ghost-btn theme-toggle-btn" aria-pressed="false" title="Toggle dark or light theme">Dark</button>
   </header>
 
   <main id="auth-view" class="auth-shell">
@@ -74,6 +77,7 @@
         <div class="auth-toggle">
           <button type="button" id="show-login-btn" class="tab-btn active">Log in</button>
           <button type="button" id="show-signup-btn" class="tab-btn">Sign up</button>
+          <button type="button" id="show-quick-btn" class="tab-btn">Quick Try</button>
         </div>
         <div id="auth-error" class="alert hidden"></div>
 
@@ -111,6 +115,30 @@
             </label>
           </div>
           <button type="submit" class="primary-btn full-width">Create safe account</button>
+        </form>
+
+        <form id="quick-form" class="hidden">
+          <p class="muted small-text" style="margin:0 0 0.7rem;">Start instantly without signup — creates a fresh isolated session via <code>/api/eval/token</code> (stored only in <code>sessionStorage</code>).</p>
+          <div class="form-row-2">
+            <label>City
+              <select name="city" id="quick-city" required></select>
+            </label>
+            <label>Diet
+              <select name="diet" id="quick-diet">
+                <option value="veg">Vegetarian</option>
+                <option value="jain">Jain</option>
+                <option value="eggetarian">Eggetarian</option>
+                <option value="nonveg">Non-veg</option>
+              </select>
+            </label>
+          </div>
+          <label>Allergens to block (multi-select)
+            <div id="quick-allergen-chips" class="allergen-chip-grid" role="group" aria-label="Allergens to block"></div>
+          </label>
+          <label>Budget (optional ₹)
+            <input type="number" name="budget" id="quick-budget" min="0" placeholder="500" />
+          </label>
+          <button type="submit" class="primary-btn full-width" id="quick-submit-btn">Start Safe Demo Session</button>
         </form>
 
         <p class="auth-footnote">Allergen filtering relies on dataset labels and is not a medical guarantee.</p>
@@ -192,6 +220,36 @@
             <div class="quick-prompts" id="quick-prompts"></div>
           </div>
         </aside>
+      </div>
+    </section>
+
+    <section id="tab-explore" class="orders-layout hidden">
+      <div class="card spotlight-card">
+        <div class="panel-head">
+          <div>
+            <h2>Explore Safe Menu</h2>
+            <div class="muted small-text">Real dishes filtered by your active city, diet, allergens, and budget. Every hot dish shows gentle steam animation — no mismatched stock photos.</div>
+          </div>
+          <button type="button" id="explore-refresh-btn" class="ghost-btn">Refresh</button>
+        </div>
+
+        <form id="explore-filter-form" class="explore-filters">
+          <input type="search" id="explore-search" placeholder="Search dish or restaurant (e.g. biryani, paneer, dosa)" />
+          <select id="explore-cuisine">
+            <option value="">All cuisines</option>
+          </select>
+          <input type="number" id="explore-max-price" min="0" placeholder="Max ₹" />
+          <label class="explore-check">
+            <input type="checkbox" id="explore-open-now" />
+            <span>Open now</span>
+          </label>
+          <button type="submit" class="primary-btn">Filter</button>
+        </form>
+
+        <div id="explore-summary" class="muted small-text" style="margin:0.6rem 0;"></div>
+        <div id="explore-grid" class="explore-grid">
+          <p class="muted">Open Explore Menu to load safe dishes for your profile.</p>
+        </div>
       </div>
     </section>
 

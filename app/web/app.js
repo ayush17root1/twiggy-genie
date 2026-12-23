@@ -5,9 +5,14 @@
 (() => {
   "use strict";
 
+  const EVAL_TOKEN_KEY = "twiggy_eval_token";
+  const THEME_KEY = "twiggy_theme";
+  const TRACKED_ALLERGENS = ["peanut", "dairy", "gluten", "egg", "shellfish", "soy", "tree_nut"];
+
   const state = {
     profile: null,
     sessionId: null,
+    evalToken: null,
     orderStream: null,
     lastCartCount: 0,
     showTrace: false,
@@ -16,7 +21,46 @@
     authChef: null,
     pendingCartAction: null,
     voice: null,
+    quickAllergens: new Set(),
+    exploreLoaded: false,
   };
+
+  try {
+    state.evalToken = sessionStorage.getItem(EVAL_TOKEN_KEY) || null;
+  } catch (_e) {
+    state.evalToken = null;
+  }
+
+  function applyTheme(theme) {
+    const next = theme === "dark" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", next);
+    const btn = el("theme-toggle-btn");
+    if (btn) {
+      btn.textContent = next === "dark" ? "Light" : "Dark";
+      btn.setAttribute("aria-pressed", String(next === "dark"));
+    }
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch (_e) {
+      // ignore storage errors
+    }
+  }
+
+  function setEvalToken(token) {
+    state.evalToken = token || null;
+    try {
+      if (state.evalToken) sessionStorage.setItem(EVAL_TOKEN_KEY, state.evalToken);
+      else sessionStorage.removeItem(EVAL_TOKEN_KEY);
+    } catch (_e) {
+      // memory fallback only
+    }
+  }
+
+  function authHeaders(extra = {}) {
+    const h = { ...extra };
+    if (state.evalToken) h.Authorization = `Bearer ${state.evalToken}`;
+    return h;
+  }
 
   const BLOCKED_ERROR_CODES = new Set([
     "ALLERGEN_BLOCKED",
@@ -302,7 +346,16 @@
     const qp = el("quick-prompts");
     if (!qp) return;
     clear(qp);
-    for (const text of QUICK_PROMPTS) {
+    const city = (state.profile && state.profile.city) || "Bengaluru";
+    const budget = (state.profile && state.profile.default_budget) || 500;
+    const prompts = [
+      `veg meal under ₹${budget} in ${city}`,
+      "allergen-safe options for me",
+      "spicy veg under ₹300 in 30 min",
+      "kuch sasta khilao",
+      "make it two",
+    ];
+    for (const text of prompts) {
       const chip = mk("button", "prompt-chip", text);
       chip.type = "button";
       chip.addEventListener("click", () => {
@@ -311,6 +364,90 @@
       });
       qp.appendChild(chip);
     }
+  }
+
+  function renderQuickAllergenChips() {
+    const box = el("quick-allergen-chips");
+    if (!box) return;
+    clear(box);
+    for (const name of TRACKED_ALLERGENS) {
+      const label = name.replace("_", " ");
+      const chip = mk("button", `allergen-chip${state.quickAllergens.has(name) ? " is-selected" : ""}`, label);
+      chip.type = "button";
+      chip.setAttribute("aria-pressed", String(state.quickAllergens.has(name)));
+      chip.addEventListener("click", () => {
+        if (state.quickAllergens.has(name)) state.quickAllergens.delete(name);
+        else state.quickAllergens.add(name);
+        chip.classList.toggle("is-selected", state.quickAllergens.has(name));
+        chip.setAttribute("aria-pressed", String(state.quickAllergens.has(name)));
+      });
+      box.appendChild(chip);
+    }
+  }
+
+  function addSafetyBadge(bar, kind, text) {
+    if (!bar) return;
+    bar.classList.remove("hidden");
+    const existing = bar.querySelector(`[data-badge="${kind}"]`);
+    if (existing) {
+      existing.textContent = text;
+      return;
+    }
+    const badge = mk("span", `safety-badge is-${kind}`, text);
+    badge.setAttribute("data-badge", kind);
+    bar.appendChild(badge);
+  }
+
+  function renderRateLimitCard(container, retrySeconds, messageText) {
+    const card = mk("div", "rate-limit-card");
+    const label = mk("span", "", `Rate limit hit (429) — retry available in ${retrySeconds}s`);
+    const retryBtn = mk("button", "primary-btn", "Retry");
+    retryBtn.type = "button";
+    retryBtn.disabled = retrySeconds > 0;
+    card.appendChild(label);
+    card.appendChild(retryBtn);
+    container.appendChild(card);
+
+    let remaining = retrySeconds;
+    const timer = setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        clearInterval(timer);
+        label.textContent = "Ready to retry your request.";
+        retryBtn.disabled = false;
+      } else {
+        label.textContent = `Rate limit hit (429) — retry available in ${remaining}s`;
+      }
+    }, 1000);
+
+    retryBtn.addEventListener("click", () => {
+      clearInterval(timer);
+      card.remove();
+      el("chat-input").value = messageText;
+      el("chat-form").dispatchEvent(new Event("submit", { cancelable: true }));
+    });
+  }
+
+  function createSteamSvg() {
+    const wrap = mk("div", "steam-wrap");
+    wrap.setAttribute("aria-hidden", "true");
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 36 26");
+    svg.setAttribute("class", "steam-svg");
+    const paths = [
+      ["w1", "M10 22 C8 16, 13 13, 10 6"],
+      ["w2", "M18 23 C16 15, 22 12, 18 4"],
+      ["w3", "M26 22 C24 16, 29 13, 26 7"],
+    ];
+    for (const [cls, d] of paths) {
+      const p = document.createElementNS(SVG_NS, "path");
+      p.setAttribute("class", `steam-wisp ${cls}`);
+      p.setAttribute("d", d);
+      svg.appendChild(p);
+    }
+    wrap.appendChild(svg);
+    return wrap;
   }
 
   /* ================= Safe Markdown Renderer (ZERO innerHTML) ================= */
@@ -400,14 +537,16 @@
   async function api(path, options = {}) {
     const res = await fetch(path, {
       credentials: "same-origin",
-      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
       ...options,
+      headers: authHeaders({ "Content-Type": "application/json", ...(options.headers || {}) }),
     });
     const isJson = (res.headers.get("content-type") || "").includes("application/json");
     const data = isJson ? await res.json() : await res.text();
     if (!res.ok) {
       const msg = (data && data.detail) || (data && data.error && data.error.message) || `HTTP ${res.status}`;
-      throw new Error(msg);
+      const err = new Error(msg);
+      err.status = res.status;
+      throw err;
     }
     return data;
   }
@@ -452,8 +591,9 @@
 
   async function loadCities() {
     const data = await api("/api/cities");
-    for (const selectId of ["signup-city", "profile-city"]) {
+    for (const selectId of ["signup-city", "profile-city", "quick-city"]) {
       const select = el(selectId);
+      if (!select) continue;
       clear(select);
       for (const city of data.valid_cities || []) {
         const opt = mk("option", "", city);
@@ -778,46 +918,86 @@
     el("profile-allergens").value = (p.allergens || []).join(", ");
     el("profile-budget").value = p.default_budget ?? "";
     el("profile-address").value = p.address || "";
+    const exploreBudget = el("explore-max-price");
+    if (exploreBudget && !exploreBudget.value && p.default_budget !== null && p.default_budget !== undefined) {
+      exploreBudget.value = String(p.default_budget);
+    }
     renderProfilePills(p);
+    renderQuickPrompts();
   }
 
   async function bootstrapSession() {
     await loadCities();
+    renderQuickAllergenChips();
     renderQuickPrompts();
     try {
       const profile = await api("/api/profile");
       state.profile = profile;
+      state.exploreLoaded = false;
       fillProfileForm(profile);
       showApp();
       renderCart(await api("/api/cart"));
       const orders = await api("/api/orders?limit=1");
       if (orders.orders && orders.orders.length) {
         renderOrder(orders.orders[0]);
-        if (!["DELIVERED", "CANCELLED"].includes(orders.orders[0].status)) {
+        if (!state.evalToken && !["DELIVERED", "CANCELLED"].includes(orders.orders[0].status)) {
           watchOrder(orders.orders[0].order_id);
         }
       }
-      await loadTokens();
+      if (!state.evalToken) {
+        await loadTokens();
+      }
       await loadFavorites();
       await startNewChat();
     } catch (_err) {
+      if (state.evalToken) setEvalToken(null);
       showAuth();
     }
   }
 
+  function showAuthTab(mode) {
+    el("login-form").classList.toggle("hidden", mode !== "login");
+    el("signup-form").classList.toggle("hidden", mode !== "signup");
+    const qForm = el("quick-form");
+    if (qForm) qForm.classList.toggle("hidden", mode !== "quick");
+    el("show-login-btn").classList.toggle("active", mode === "login");
+    el("show-signup-btn").classList.toggle("active", mode === "signup");
+    const qBtn = el("show-quick-btn");
+    if (qBtn) qBtn.classList.toggle("active", mode === "quick");
+  }
+
   // Event wiring
-  el("show-login-btn").addEventListener("click", () => {
-    el("login-form").classList.remove("hidden");
-    el("signup-form").classList.add("hidden");
-    el("show-login-btn").classList.add("active");
-    el("show-signup-btn").classList.remove("active");
-  });
-  el("show-signup-btn").addEventListener("click", () => {
-    el("signup-form").classList.remove("hidden");
-    el("login-form").classList.add("hidden");
-    el("show-signup-btn").classList.add("active");
-    el("show-login-btn").classList.remove("active");
-  });
+  el("show-login-btn").addEventListener("click", () => showAuthTab("login"));
+  el("show-signup-btn").addEventListener("click", () => showAuthTab("signup"));
+  const showQuickBtn = el("show-quick-btn");
+  if (showQuickBtn) showQuickBtn.addEventListener("click", () => showAuthTab("quick"));
+
+  const quickForm = el("quick-form");
+  if (quickForm) {
+    quickForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = el("quick-submit-btn");
+      if (btn) btn.disabled = true;
+      try {
+        const budgetRaw = String(el("quick-budget").value || "").trim();
+        const issued = await api("/api/eval/token", {
+          method: "POST",
+          body: JSON.stringify({
+            city: el("quick-city").value,
+            diet: el("quick-diet").value,
+            allergens: Array.from(state.quickAllergens),
+            budget: budgetRaw ? Number(budgetRaw) : null,
+          }),
+        });
+        setEvalToken(issued.token);
+        await bootstrapSession();
+      } catch (err) {
+        showAuth(err.message);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
 
   el("login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -857,26 +1037,176 @@
     }
   });
 
-  el("logout-btn").addEventListener("click", async () => {
-    await api("/api/auth/logout", { method: "POST" });
-    if (state.orderStream) state.orderStream.close();
+  async function resetSession(openQuick = true) {
+    if (state.orderStream) {
+      state.orderStream.close();
+      state.orderStream = null;
+    }
+    if (state.evalToken) {
+      setEvalToken(null);
+    } else {
+      try {
+        await api("/api/auth/logout", { method: "POST" });
+      } catch (_e) {
+        // ignore logout errors during reset
+      }
+    }
+    state.profile = null;
+    state.sessionId = null;
+    state.exploreLoaded = false;
+    state.quickAllergens.clear();
+    renderQuickAllergenChips();
+    clear(el("chat-messages"));
+    renderCart(null);
     showAuth();
-  });
+    if (openQuick) showAuthTab("quick");
+  }
+
+  el("logout-btn").addEventListener("click", () => resetSession(false));
+  const resetSessionBtn = el("reset-session-btn");
+  if (resetSessionBtn) resetSessionBtn.addEventListener("click", () => resetSession(true));
+
+  const themeToggleBtn = el("theme-toggle-btn");
+  if (themeToggleBtn) {
+    themeToggleBtn.addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme") || "light";
+      applyTheme(cur === "dark" ? "light" : "dark");
+    });
+  }
+
+  async function loadExploreMenu() {
+    const grid = el("explore-grid");
+    const summary = el("explore-summary");
+    const cuisineSel = el("explore-cuisine");
+    if (!grid || !state.profile) return;
+    clear(grid);
+    grid.appendChild(mk("p", "muted", "Loading safe dishes for your profile…"));
+
+    const params = new URLSearchParams();
+    params.set("city", state.profile.city);
+    params.set("diet", state.profile.diet);
+    for (const a of state.profile.allergens || []) params.append("exclude_allergens", a);
+    const q = el("explore-search").value.trim();
+    if (q) params.set("query", q);
+    const cuis = cuisineSel ? cuisineSel.value : "";
+    if (cuis) params.set("cuisine", cuis);
+    const maxP = el("explore-max-price").value.trim();
+    if (maxP) params.set("max_price", maxP);
+    if (el("explore-open-now").checked) params.set("open_now", "true");
+    params.set("limit", "20");
+
+    try {
+      const data = await api(`/api/restaurants?${params.toString()}`);
+      const restaurants = data.restaurants || [];
+      if (cuisineSel && cuisineSel.options.length <= 1) {
+        const cuisines = Array.from(new Set(restaurants.map((r) => r.cuisine).filter(Boolean))).sort();
+        for (const c of cuisines) {
+          const opt = mk("option", "", c);
+          opt.value = c;
+          cuisineSel.appendChild(opt);
+        }
+      }
+
+      const cards = [];
+      for (const rest of restaurants) {
+        for (const dish of rest.dishes || []) {
+          cards.push({ rest, dish });
+        }
+      }
+      recordDishMeta(cards.map((c) => c.dish));
+      clear(grid);
+      if (summary) {
+        summary.textContent = `Showing ${cards.length} safe dish(es) across ${restaurants.length} kitchen(s) in ${state.profile.city} (${state.profile.diet.toUpperCase()}).`;
+      }
+      if (!cards.length) {
+        grid.appendChild(mk("p", "muted", "No matching safe dishes found. Try broadening search, cuisine, or budget (safety rules stay enforced)."));
+        return;
+      }
+
+      for (const { rest, dish } of cards) {
+        const card = mk("article", "dish-card");
+        const top = mk("div", "dish-card-top");
+
+        const leftGroup = mk("div", "");
+        leftGroup.style.display = "flex";
+        leftGroup.style.gap = "0.65rem";
+        leftGroup.style.alignItems = "flex-start";
+
+        const emblem = mk("div", "dish-card-emblem");
+        const isHot = Number(dish.spice_level || 0) >= 1 || /biryani|curry|masala|tikka|noodle|soup|dosa|dal|paneer|roti|naan|kadai|korma|fry|momo|ramen|rice|roll|pulao/i.test(dish.name || "");
+        if (isHot) emblem.appendChild(createSteamSvg());
+        if (window.ChefGenie) emblem.appendChild(window.ChefGenie.createHeadLogo(26));
+        leftGroup.appendChild(emblem);
+
+        const titleWrap = mk("div", "");
+        titleWrap.appendChild(mk("div", "dish-card-title", dish.name));
+        titleWrap.appendChild(mk("div", "dish-card-rest", `${rest.name} · ${rest.cuisine} · ${rest.eta_minutes} min`));
+        leftGroup.appendChild(titleWrap);
+
+        top.appendChild(leftGroup);
+        top.appendChild(mk("div", "dish-card-price", `₹${dish.price}`));
+        card.appendChild(top);
+
+        const meta = mk("div", "dish-card-meta");
+        meta.appendChild(mk("span", "dt-badge", formatVegLabel(dish.veg_type)));
+        if (dish.jain_friendly) meta.appendChild(mk("span", "dt-badge is-jain", "Jain"));
+        meta.appendChild(mk("span", "dt-badge", `Spice ${dish.spice_level ?? 0}/5`));
+        meta.appendChild(mk("span", `dt-badge ${rest.is_open ? "is-jain" : ""}`, rest.is_open ? "Open" : "Closed"));
+        card.appendChild(meta);
+
+        const allgText = Array.isArray(dish.allergens)
+          ? (dish.allergens.length ? `Allergens: ${dish.allergens.join(", ")}` : "Allergens: none listed")
+          : "Allergens: unknown (blocked)";
+        card.appendChild(mk("div", "dish-card-allergens", allgText));
+
+        const actions = mk("div", "dish-card-actions");
+        const askBtn = mk("button", "primary-btn ask-genie-btn", "Ask Genie about this");
+        askBtn.type = "button";
+        askBtn.addEventListener("click", () => {
+          switchTab("chat");
+          const input = el("chat-input");
+          input.value = `Tell me about ${dish.name} (${dish.dish_id}) from ${rest.name} — check my allergens, budget fit, and suggest a pairing.`;
+          input.focus();
+        });
+        actions.appendChild(askBtn);
+        card.appendChild(actions);
+
+        grid.appendChild(card);
+      }
+      state.exploreLoaded = true;
+    } catch (err) {
+      clear(grid);
+      grid.appendChild(mk("p", "alert", err.message));
+    }
+  }
 
   function switchTab(target) {
     for (const b of document.querySelectorAll("[data-tab]")) {
       b.classList.toggle("active", b.getAttribute("data-tab") === target);
     }
     el("tab-chat").classList.toggle("hidden", target !== "chat");
+    const exploreTab = el("tab-explore");
+    if (exploreTab) exploreTab.classList.toggle("hidden", target !== "explore");
     const ordersTab = el("tab-orders");
     if (ordersTab) ordersTab.classList.toggle("hidden", target !== "orders");
     const groupsTab = el("tab-groups");
     if (groupsTab) groupsTab.classList.toggle("hidden", target !== "groups");
     el("tab-profile").classList.toggle("hidden", target !== "profile");
     hideDishTooltip();
+    if (target === "explore" && !state.exploreLoaded) loadExploreMenu();
     if (target === "orders") loadOrderHistory();
     if (target === "groups") loadGroups();
   }
+
+  const exploreForm = el("explore-filter-form");
+  if (exploreForm) {
+    exploreForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      loadExploreMenu();
+    });
+  }
+  const exploreRefreshBtn = el("explore-refresh-btn");
+  if (exploreRefreshBtn) exploreRefreshBtn.addEventListener("click", () => loadExploreMenu());
 
   async function loadGroups() {
     const list = el("group-list");
@@ -1131,6 +1461,8 @@
     }
 
     const assistantBody = appendMessage("assistant", "");
+    const badgesBar = mk("div", "safety-badges hidden");
+    assistantBody.parentElement.insertBefore(badgesBar, assistantBody);
     assistantBody.appendChild(mk("span", "typing-shimmer", "Chef Genie is checking…"));
     const liveDetails = mk("details", "trace-box hidden");
     const liveSummary = mk("summary", "", "Tool trace (0)");
@@ -1145,9 +1477,16 @@
       const res = await fetch(`/api/chat/sessions/${encodeURIComponent(state.sessionId)}/stream`, {
         method: "POST",
         credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ message: msg }),
       });
+      if (res.status === 429) {
+        const retryAfter = Number(res.headers.get("Retry-After")) || 12;
+        assistantBody.textContent = "Too many requests to the model right now. Please wait a moment and retry.";
+        renderRateLimitCard(assistantBody.parentElement, retryAfter, msg);
+        if (state.chef) state.chef.setState("error", { message: "Rate limit hit — retry shortly." });
+        return;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -1169,6 +1508,9 @@
           if (!dataRaw) continue;
           const payload = JSON.parse(dataRaw);
           if (eventName === "tool_start") {
+            if (["search_restaurants", "get_menu", "add_to_cart"].includes(payload.name)) {
+              addSafetyBadge(badgesBar, "checking", "Checking constraints");
+            }
             if (state.chef) {
               if (payload.name === "search_restaurants" || payload.name === "get_menu") {
                 state.chef.setState("checking");
@@ -1193,10 +1535,13 @@
             if (payload.is_error) {
               if (BLOCKED_ERROR_CODES.has(payload.error_code)) {
                 sawDecline = true;
+                addSafetyBadge(badgesBar, "blocked", `Blocked: ${payload.error_code.replace(/_/g, " ").toLowerCase()}`);
                 if (state.chef) state.chef.setState("declining", { message: payload.result_summary });
               } else if (state.chef) {
                 state.chef.setState("error", { message: payload.result_summary });
               }
+            } else if (payload.name === "search_restaurants" || payload.name === "get_menu") {
+              addSafetyBadge(badgesBar, "safe", "Safe options checked");
             } else if (payload.name === "add_to_cart") {
               state.pendingCartAction = payload.action || "add";
               const isEdit = ["swap", "update", "remove"].includes(state.pendingCartAction);
@@ -1400,6 +1745,11 @@
       quoteIdx = (quoteIdx + 1) % ORDER_QUOTES.length;
       showQuoteAt(quoteIdx, true);
     });
+  }
+  try {
+    applyTheme(localStorage.getItem(THEME_KEY) || "light");
+  } catch (_e) {
+    applyTheme("light");
   }
   renderBorderPizzas();
   initSpotlight();
