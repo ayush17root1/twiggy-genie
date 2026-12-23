@@ -131,3 +131,26 @@ def test_mcp_allowed_hosts_and_origins_auto_include_public_url() -> None:
     origins = _effective_allowed_origins(cfg)
     assert "twiggy-genie.onrender.com" in hosts
     assert "https://twiggy-genie.onrender.com" in origins
+
+
+def test_vercel_mcp_url_and_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+    from pathlib import Path
+
+    from app.genie.agent import GenieAgent
+
+    vercel_cfg = json.loads(
+        (Path(__file__).resolve().parent.parent / "vercel.json").read_text(encoding="utf-8")
+    )
+    assert "app/main.py" in vercel_cfg["functions"]
+    assert vercel_cfg["functions"]["app/main.py"]["maxDuration"] == 300
+
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("VERCEL_PROJECT_PRODUCTION_URL", "twiggy-genie.vercel.app")
+    agent = GenieAgent(settings=Settings(_env_file=None, public_url="http://127.0.0.1:8000"))
+    assert agent._resolve_mcp_url() == "https://twiggy-genie.vercel.app/mcp"  # noqa: SLF001
+
+    agent_pub = GenieAgent(
+        settings=Settings(_env_file=None, public_url="https://custom.twiggy.app")
+    )
+    assert agent_pub._resolve_mcp_url() == "https://custom.twiggy.app/mcp"  # noqa: SLF001

@@ -252,6 +252,13 @@ class GenieAgent:
     def _resolve_mcp_url(self) -> str:
         if self._explicit_mcp_url:
             return self._explicit_mcp_url
+        if os.getenv("VERCEL"):
+            pub = (self._settings.public_url or "").rstrip("/")
+            if pub and "127.0.0.1" not in pub and "localhost" not in pub:
+                return f"{pub}/mcp"
+            vercel_host = os.getenv("VERCEL_PROJECT_PRODUCTION_URL") or os.getenv("VERCEL_URL")
+            if vercel_host:
+                return f"https://{vercel_host.strip('/')}/mcp"
         port = os.getenv("PORT", "8000")
         return f"http://127.0.0.1:{port}/mcp"
 
