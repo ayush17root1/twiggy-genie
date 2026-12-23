@@ -1406,6 +1406,78 @@ h2 { font-size: 1.18rem; }
 @media (prefers-reduced-motion: reduce) {
   .dish-photo-img { animation: none !important; }
 }
+/* ================= Grouped Dish Comparison Rows (1 unique photo per item) ================= */
+.grouped-dish-card .offer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.36rem;
+  margin-top: 0.35rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+}
+.offer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0.52rem;
+  border-radius: 10px;
+  background: rgba(128, 128, 148, 0.08);
+  border: 1px solid transparent;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+.offer-row:hover {
+  border-color: rgba(255, 92, 40, 0.38);
+  background: rgba(255, 92, 40, 0.08);
+}
+.offer-left { min-width: 0; flex: 1; }
+.offer-rest {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.offer-sub {
+  font-size: 0.69rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.offer-right {
+  display: flex;
+  align-items: center;
+  gap: 0.38rem;
+  flex-shrink: 0;
+}
+.offer-price {
+  font-family: var(--font-mono);
+  font-size: 0.79rem;
+  font-weight: 700;
+  color: var(--gold);
+}
+.offer-ask-btn {
+  padding: 0.2rem 0.5rem;
+  border-radius: 999px;
+  border: none;
+  cursor: pointer;
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, #ff6b2b, #e8324f);
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+.offer-ask-btn:hover { transform: scale(1.05); }
+.offer-toggle-btn {
+  margin-top: 0.45rem;
+  font-size: 0.73rem;
+  padding: 0.34rem 0.6rem;
+  width: 100%;
+  text-align: center;
+}
+
 .view-menu-btn {
   font-size: 0.74rem;
   padding: 0.36rem 0.62rem;

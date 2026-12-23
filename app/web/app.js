@@ -1299,33 +1299,86 @@
     return "/static/photos/thali.jpg";
   }
 
-  const EXPLORE_PAGE_SIZE = 60;
+  function getBaseDishName(dishName) {
+    return String(dishName || "")
+      .replace(/\s*\((?:combo|large|regular|special|coastal|mini|half|full)\)\s*$/i, "")
+      .trim() || String(dishName || "Dish");
+  }
 
-  function renderExploreCards(cards, { fullMode = false, cityLabel = "", totalKitchens = 0, hiddenNote = "", shownCount = EXPLORE_PAGE_SIZE } = {}) {
+  function getVariantLabel(dishName) {
+    const m = String(dishName || "").match(/\(([^)]+)\)\s*$/);
+    return m ? m[1] : "";
+  }
+
+  function groupCardsByDish(cards) {
+    const map = new Map();
+    for (const { rest, dish } of cards) {
+      const baseName = getBaseDishName(dish.name);
+      const key = baseName.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          baseName,
+          cuisine: rest.cuisine || "",
+          veg_type: dish.veg_type,
+          jain_friendly: Boolean(dish.jain_friendly),
+          minSpice: Number(dish.spice_level ?? 0),
+          maxSpice: Number(dish.spice_level ?? 0),
+          allergens: Array.isArray(dish.allergens) ? dish.allergens : null,
+          anyOpen: Boolean(rest.is_open),
+          minPrice: Number(dish.price ?? 0),
+          maxPrice: Number(dish.price ?? 0),
+          kitchenIds: new Set(),
+          offers: [],
+        });
+      }
+      const g = map.get(key);
+      g.anyOpen = g.anyOpen || Boolean(rest.is_open);
+      g.jain_friendly = g.jain_friendly && Boolean(dish.jain_friendly);
+      const sp = Number(dish.spice_level ?? 0);
+      if (sp < g.minSpice) g.minSpice = sp;
+      if (sp > g.maxSpice) g.maxSpice = sp;
+      const pr = Number(dish.price ?? 0);
+      if (pr < g.minPrice) g.minPrice = pr;
+      if (pr > g.maxPrice) g.maxPrice = pr;
+      g.kitchenIds.add(rest.id);
+      g.offers.push({ rest, dish, variant: getVariantLabel(dish.name) });
+    }
+    const groups = Array.from(map.values());
+    for (const g of groups) {
+      g.offers.sort((a, b) => Number(a.dish.price ?? 0) - Number(b.dish.price ?? 0));
+    }
+    groups.sort((a, b) => b.kitchenIds.size - a.kitchenIds.size || a.baseName.localeCompare(b.baseName));
+    return groups;
+  }
+
+  function renderExploreCards(cards, { fullMode = false, cityLabel = "", totalKitchens = 0, hiddenNote = "" } = {}) {
     const grid = el("explore-grid");
     const summary = el("explore-summary");
     if (!grid) return;
     const oldMore = el("explore-load-more-wrap");
     if (oldMore) oldMore.remove();
-    const visible = cards.slice(0, shownCount);
-    recordDishMeta(visible.map((c) => c.dish));
+    recordDishMeta(cards.map((c) => c.dish));
     clear(grid);
+
+    const groups = groupCardsByDish(cards);
     if (summary) {
-      const modeText = fullMode ? "full menus loaded" : "preview: up to 3 dishes/kitchen — click 'Load all menus' for full 500–3,000 dishes";
-      summary.textContent = `Showing ${visible.length} of ${cards.length} safe dish(es) across ${totalKitchens} kitchen(s) in ${cityLabel} (${state.profile.diet.toUpperCase()} · ${modeText}).${hiddenNote}`;
+      const modeText = fullMode ? "full menus loaded" : "click 'Load all menus' to compare every kitchen & size";
+      summary.textContent = `${groups.length} unique dish(es) · ${cards.length} total listing(s) across ${totalKitchens} kitchen(s) in ${cityLabel} (${state.profile.diet.toUpperCase()} · ${modeText}).${hiddenNote}`;
     }
-    if (!cards.length) {
+    if (!groups.length) {
       grid.appendChild(mk("p", "muted", "No matching safe dishes found. Try clicking 'Clear' or unchecking 'Open now' (safety rules stay enforced)."));
       return;
     }
 
-    for (const { rest, dish } of visible) {
-      const card = mk("article", "dish-card has-photo");
+    const INITIAL_OFFERS = 4;
+    for (const g of groups) {
+      const card = mk("article", "dish-card has-photo grouped-dish-card");
       const media = mk("div", "dish-card-media");
       const img = document.createElement("img");
       img.className = "dish-photo-img";
-      img.src = pickCategoryPhoto(dish.name, rest.cuisine);
-      img.alt = dish.name;
+      img.src = pickCategoryPhoto(g.baseName, g.cuisine);
+      img.alt = g.baseName;
       img.loading = "lazy";
       img.decoding = "async";
       img.addEventListener("error", () => {
@@ -1334,85 +1387,86 @@
       media.appendChild(img);
       media.appendChild(mk("div", "dish-photo-scrim"));
 
-      const isHot = Number(dish.spice_level || 0) >= 1 || /biryani|curry|masala|tikka|noodle|soup|dosa|dal|paneer|roti|naan|kadai|korma|fry|momo|ramen|rice|roll|pulao|chai|coffee|prawn|fish|crab/i.test(dish.name || "");
+      const isHot = g.maxSpice >= 1 || /biryani|curry|masala|tikka|noodle|soup|dosa|dal|paneer|roti|naan|kadai|korma|fry|momo|ramen|rice|roll|pulao|chai|coffee|prawn|fish|crab/i.test(g.baseName);
       if (isHot) {
         const steam = createSteamSvg();
         steam.classList.add("on-photo");
         media.appendChild(steam);
       }
-      media.appendChild(mk("span", "dish-photo-price", `₹${dish.price}`));
-      media.appendChild(mk("span", `dish-photo-status ${rest.is_open ? "is-open" : "is-closed"}`, rest.is_open ? "OPEN" : "CLOSED"));
+
+      const priceLabel = g.minPrice === g.maxPrice ? `₹${g.minPrice}` : `₹${g.minPrice}–₹${g.maxPrice}`;
+      media.appendChild(mk("span", "dish-photo-price", priceLabel));
+      media.appendChild(mk("span", `dish-photo-status ${g.anyOpen ? "is-open" : "is-closed"}`, g.anyOpen ? `${g.kitchenIds.size} KITCHEN${g.kitchenIds.size === 1 ? "" : "S"} · OPEN` : `${g.kitchenIds.size} KITCHEN${g.kitchenIds.size === 1 ? "" : "S"} · CLOSED`));
       card.appendChild(media);
 
       const body = mk("div", "dish-card-body");
-      body.appendChild(mk("div", "dish-card-title", dish.name));
-      body.appendChild(mk("div", "dish-card-rest", `${rest.name} · ${rest.cuisine} · ${rest.eta_minutes} min`));
+      body.appendChild(mk("div", "dish-card-title", g.baseName));
 
       const meta = mk("div", "dish-card-meta");
-      meta.appendChild(mk("span", "dt-badge", formatVegLabel(dish.veg_type)));
-      if (dish.jain_friendly) meta.appendChild(mk("span", "dt-badge is-jain", "Jain"));
-      meta.appendChild(mk("span", "dt-badge", `Spice ${dish.spice_level ?? 0}/5`));
+      meta.appendChild(mk("span", "dt-badge", formatVegLabel(g.veg_type)));
+      if (g.jain_friendly) meta.appendChild(mk("span", "dt-badge is-jain", "Jain"));
+      const spiceTxt = g.minSpice === g.maxSpice ? `Spice ${g.minSpice}/5` : `Spice ${g.minSpice}–${g.maxSpice}/5`;
+      meta.appendChild(mk("span", "dt-badge", spiceTxt));
+      meta.appendChild(mk("span", "dt-badge", `${g.offers.length} option${g.offers.length === 1 ? "" : "s"}`));
       body.appendChild(meta);
 
-      const allgText = Array.isArray(dish.allergens)
-        ? (dish.allergens.length ? `Allergens: ${dish.allergens.join(", ")}` : "Allergens: none listed")
+      const allgText = Array.isArray(g.allergens)
+        ? (g.allergens.length ? `Allergens: ${g.allergens.join(", ")}` : "Allergens: none listed")
         : "Allergens: unknown (blocked)";
       body.appendChild(mk("div", "dish-card-allergens", allgText));
 
-      const actions = mk("div", "dish-card-actions");
-      const askBtn = mk("button", "primary-btn ask-genie-btn", "Ask Genie about this");
-      askBtn.type = "button";
-      askBtn.addEventListener("click", () => {
-        switchTab("chat");
-        const input = el("chat-input");
-        input.value = `Tell me about ${dish.name} (${dish.dish_id}) from ${rest.name} — check my allergens, budget fit, and suggest a pairing.`;
-        input.focus();
-      });
-      actions.appendChild(askBtn);
+      const offerList = mk("div", "offer-list");
+      const renderOffers = (limit) => {
+        clear(offerList);
+        const slice = g.offers.slice(0, limit);
+        for (const { rest, dish, variant } of slice) {
+          const row = mk("div", "offer-row");
+          const left = mk("div", "offer-left");
+          const nameLine = mk("div", "offer-rest", rest.name);
+          const subLine = mk(
+            "div",
+            "offer-sub",
+            `${variant ? `${variant} · ` : ""}${rest.city ? `${rest.city} · ` : ""}${rest.eta_minutes} min · ${rest.is_open ? "Open" : "Closed"}`,
+          );
+          left.appendChild(nameLine);
+          left.appendChild(subLine);
 
-      if (!fullMode) {
-        const menuBtn = mk("button", "ghost-btn view-menu-btn", "Full menu");
-        menuBtn.type = "button";
-        menuBtn.addEventListener("click", async () => {
-          menuBtn.disabled = true;
-          try {
-            const m = await api(`/api/restaurants/${encodeURIComponent(rest.id)}/menu?diet=${encodeURIComponent(state.profile.diet)}`);
-            const fullCards = (m.dishes || []).map((d) => ({ rest: m.restaurant || rest, dish: d }));
-            const hiddenTxt = m.hidden_count ? ` (${m.hidden_count} unsafe dish(es) hidden by your diet/allergens.)` : "";
-            renderExploreCards(fullCards, { fullMode: true, cityLabel: rest.name, totalKitchens: 1, hiddenNote: hiddenTxt });
-          } catch (err) {
-            menuBtn.disabled = false;
-            const summaryEl = el("explore-summary");
-            if (summaryEl) summaryEl.textContent = err.message;
-          }
+          const right = mk("div", "offer-right");
+          right.appendChild(mk("span", "offer-price", `₹${dish.price}`));
+          const askBtn = mk("button", "offer-ask-btn", "Ask");
+          askBtn.type = "button";
+          askBtn.title = `Ask Genie about ${dish.name} from ${rest.name}`;
+          askBtn.addEventListener("click", () => {
+            switchTab("chat");
+            const input = el("chat-input");
+            input.value = `Tell me about ${dish.name} (${dish.dish_id}) from ${rest.name} (₹${dish.price}) — check my allergens, budget fit, and suggest a pairing.`;
+            input.focus();
+          });
+          right.appendChild(askBtn);
+
+          row.appendChild(left);
+          row.appendChild(right);
+          offerList.appendChild(row);
+        }
+      };
+
+      let showingAll = false;
+      renderOffers(INITIAL_OFFERS);
+      body.appendChild(offerList);
+
+      if (g.offers.length > INITIAL_OFFERS) {
+        const toggleBtn = mk("button", "ghost-btn offer-toggle-btn", `Show all ${g.offers.length} restaurants & prices`);
+        toggleBtn.type = "button";
+        toggleBtn.addEventListener("click", () => {
+          showingAll = !showingAll;
+          renderOffers(showingAll ? g.offers.length : INITIAL_OFFERS);
+          toggleBtn.textContent = showingAll ? "Show fewer" : `Show all ${g.offers.length} restaurants & prices`;
         });
-        actions.appendChild(menuBtn);
+        body.appendChild(toggleBtn);
       }
 
-      body.appendChild(actions);
       card.appendChild(body);
       grid.appendChild(card);
-    }
-
-    if (cards.length > visible.length) {
-      const moreWrap = mk("div", "");
-      moreWrap.id = "explore-load-more-wrap";
-      moreWrap.style.textAlign = "center";
-      moreWrap.style.margin = "1.2rem 0 0.4rem";
-      const remaining = cards.length - visible.length;
-      const moreBtn = mk("button", "primary-btn", `Load more (+${Math.min(EXPLORE_PAGE_SIZE, remaining)}) · ${remaining} remaining`);
-      moreBtn.type = "button";
-      moreBtn.addEventListener("click", () => {
-        renderExploreCards(cards, {
-          fullMode,
-          cityLabel,
-          totalKitchens,
-          hiddenNote,
-          shownCount: shownCount + EXPLORE_PAGE_SIZE,
-        });
-      });
-      moreWrap.appendChild(moreBtn);
-      grid.parentElement.appendChild(moreWrap);
     }
   }
 
