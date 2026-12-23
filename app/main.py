@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.api.auth import router as auth_router
 from app.api.commerce import router as commerce_router
 from app.api.genie import router as genie_router
+from app.api.groups import router as groups_router
 from app.commerce.errors import CommerceError
 from app.config import Settings, get_settings
 from app.genie.agent import GenieAgent
@@ -65,10 +66,15 @@ def create_app(
     app.include_router(auth_router)
     app.include_router(commerce_router)
     app.include_router(genie_router)
+    app.include_router(groups_router)
 
     @app.get("/", include_in_schema=False)
     async def web_index() -> FileResponse:
         return FileResponse(WEB_DIR / "index.html")
+
+    @app.get("/group/{share_token}", include_in_schema=False)
+    async def web_group_guest(share_token: str) -> FileResponse:
+        return FileResponse(WEB_DIR / "group.html")
 
     if not cfg.is_production:
 

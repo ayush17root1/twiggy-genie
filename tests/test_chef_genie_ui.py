@@ -21,6 +21,8 @@ def test_no_food_images_or_unsafe_dom_in_web_files() -> None:
         "chef.js",
         "chef.css",
         "voice.js",
+        "group.html",
+        "group.js",
         "dev_chef.html",
     ):
         text = (WEB_DIR / fname).read_text(encoding="utf-8")

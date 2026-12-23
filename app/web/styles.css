@@ -809,6 +809,25 @@ h2 { font-size: 1.18rem; }
   color: var(--muted);
 }
 
+/* Safe Group Order + Split Bill */
+.guest-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin-bottom: 0.9rem;
+}
+.guest-profile-grid button { grid-column: 1 / -1; }
+.guest-results { display: flex; flex-direction: column; gap: 0.75rem; }
+.split-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+
 /* My Orders & Taste Memory */
 .orders-layout { display: grid; grid-template-columns: 1fr; gap: 1rem; }
 .order-history-list { display: flex; flex-direction: column; gap: 0.85rem; margin-top: 0.4rem; }

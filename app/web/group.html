@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Safe Group Order — Twiggy + Genie</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/chef.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-group">
+      <div id="guest-chef-logo" class="brand-logo-slot" aria-hidden="true"></div>
+      <div>
+        <div class="brand">Twiggy <span>+ Group</span></div>
+        <div class="brand-sub">Every friend&rsquo;s own diet &amp; allergies enforced in code</div>
+      </div>
+    </div>
+    <a href="/" class="ghost-btn" style="text-decoration:none;">Host Login</a>
+  </header>
+
+  <main class="app-shell">
+    <div id="guest-msg" class="alert hidden"></div>
+    <div class="chat-layout">
+      <div class="card spotlight-card">
+        <div class="panel-head">
+          <div>
+            <h2 id="group-title">Loading group order…</h2>
+            <div id="group-meta" class="muted small-text"></div>
+          </div>
+          <span id="group-status-pill" class="verdict-pill">OPEN</span>
+        </div>
+
+        <form id="guest-profile-form" class="guest-profile-grid">
+          <label>Your name <input type="text" id="g-name" placeholder="Riya" required maxlength="60" /></label>
+          <label>Your diet
+            <select id="g-diet">
+              <option value="veg">Vegetarian</option>
+              <option value="jain">Jain</option>
+              <option value="eggetarian">Eggetarian</option>
+              <option value="nonveg">Non-veg</option>
+            </select>
+          </label>
+          <label>Your allergens
+            <input type="text" id="g-allergens" placeholder="peanut, dairy" />
+          </label>
+          <label>Search dish
+            <input type="text" id="g-query" placeholder="paneer, biryani…" />
+          </label>
+          <button type="submit" class="primary-btn">Find Safe Dishes</button>
+        </form>
+
+        <div id="guest-results" class="guest-results">
+          <p class="muted">Enter your name, diet &amp; allergies above to browse dishes safe for <strong>you</strong>.</p>
+        </div>
+      </div>
+
+      <aside class="side-stack">
+        <div class="card spotlight-card">
+          <h2>Group Slip</h2>
+          <div id="guest-items" class="muted">No items yet.</div>
+        </div>
+        <div class="card spotlight-card">
+          <h2>Live Split Bill</h2>
+          <div id="guest-splits" class="muted">Add dishes to see everyone&rsquo;s exact share.</div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <script src="/static/chef.js"></script>
+  <script src="/static/group.js"></script>
+</body>
+</html>

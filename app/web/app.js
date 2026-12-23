@@ -870,10 +870,105 @@
     el("tab-chat").classList.toggle("hidden", target !== "chat");
     const ordersTab = el("tab-orders");
     if (ordersTab) ordersTab.classList.toggle("hidden", target !== "orders");
+    const groupsTab = el("tab-groups");
+    if (groupsTab) groupsTab.classList.toggle("hidden", target !== "groups");
     el("tab-profile").classList.toggle("hidden", target !== "profile");
     hideDishTooltip();
     if (target === "orders") loadOrderHistory();
+    if (target === "groups") loadGroups();
   }
+
+  async function loadGroups() {
+    const list = el("group-list");
+    if (!list) return;
+    clear(list);
+    try {
+      const data = await api("/api/groups");
+      const groups = data.groups || [];
+      if (!groups.length) {
+        list.appendChild(mk("p", "muted", "No group orders yet. Create a link above and share it with friends!"));
+        return;
+      }
+      for (const g of groups) {
+        const card = mk("div", "history-card");
+        const head = mk("div", "history-head");
+        const left = mk("div", "");
+        left.appendChild(mk("div", "history-title", g.title));
+        const restName = g.restaurant ? g.restaurant.name : "No restaurant picked yet";
+        left.appendChild(mk("div", "history-meta", `${g.city} · ${restName} · ${g.item_count} item(s) · Total ₹${g.total}`));
+        head.appendChild(left);
+        head.appendChild(mk("span", g.status === "OPEN" ? "verdict-pill is-great" : "verdict-pill", g.status));
+        card.appendChild(head);
+
+        if (g.splits && g.splits.length) {
+          const splitWrap = mk("div", "");
+          for (const sp of g.splits) {
+            const row = mk("div", "split-row");
+            const allg = sp.allergens && sp.allergens.length ? ` · No ${sp.allergens.join(", ")}` : "";
+            row.appendChild(mk("span", "", `${sp.participant_name} (${sp.diet.toUpperCase()}${allg}) · ${sp.items_count} item(s)`));
+            row.appendChild(mk("strong", "", `₹${sp.total_due}`));
+            splitWrap.appendChild(row);
+          }
+          card.appendChild(splitWrap);
+        }
+
+        if (g.status === "OPEN") {
+          const actions = mk("div", "history-actions");
+          if (g.item_count > 0) {
+            const pullBtn = mk("button", "primary-btn", "Pull to My Cart & Preview");
+            pullBtn.type = "button";
+            pullBtn.addEventListener("click", async () => {
+              pullBtn.disabled = true;
+              try {
+                const cart = await api(`/api/groups/${encodeURIComponent(g.group_id)}/import-to-cart`, { method: "POST" });
+                renderCart(cart);
+                switchTab("chat");
+                el("chat-input").value = "preview my cart";
+                el("chat-form").dispatchEvent(new Event("submit", { cancelable: true }));
+              } catch (err) {
+                appendMessage("assistant", err.message);
+                switchTab("chat");
+              } finally {
+                pullBtn.disabled = false;
+              }
+            });
+            actions.appendChild(pullBtn);
+          }
+          const closeBtn = mk("button", "ghost-btn", "Close link");
+          closeBtn.type = "button";
+          closeBtn.addEventListener("click", async () => {
+            await api(`/api/groups/${encodeURIComponent(g.group_id)}/close`, { method: "POST" });
+            await loadGroups();
+          });
+          actions.appendChild(closeBtn);
+          card.appendChild(actions);
+        }
+        list.appendChild(card);
+      }
+    } catch (err) {
+      list.appendChild(mk("p", "alert", err.message));
+    }
+  }
+
+  const createGroupForm = el("create-group-form");
+  if (createGroupForm) {
+    createGroupForm.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const title = el("group-title-input").value.trim() || "Group Feast";
+      const created = await api("/api/groups", {
+        method: "POST",
+        body: JSON.stringify({ title, ttl_hours: 2 }),
+      });
+      const url = `${window.location.origin}${created.share_path}`;
+      const box = el("new-group-link-box");
+      box.textContent = `Share link (expires in 2h): ${url}`;
+      box.classList.remove("hidden");
+      el("group-title-input").value = "";
+      await loadGroups();
+    });
+  }
+  const refreshGroupsBtn = el("refresh-groups-btn");
+  if (refreshGroupsBtn) refreshGroupsBtn.addEventListener("click", () => loadGroups());
 
   async function loadOrderHistory() {
     const list = el("order-history-list");

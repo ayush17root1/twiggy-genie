@@ -39,6 +39,7 @@
     <nav id="nav-bar" class="nav-bar hidden">
       <button type="button" data-tab="chat" class="tab-btn active">Genie Studio</button>
       <button type="button" data-tab="orders" class="tab-btn">My Orders</button>
+      <button type="button" data-tab="groups" class="tab-btn">Group Order</button>
       <button type="button" data-tab="profile" class="tab-btn">Profile &amp; Tokens</button>
       <button type="button" id="logout-btn" class="ghost-btn">Log out</button>
     </nav>
@@ -206,6 +207,24 @@
         <div id="order-history-list" class="order-history-list">
           <p class="muted">No orders yet.</p>
         </div>
+      </div>
+    </section>
+
+    <section id="tab-groups" class="orders-layout hidden">
+      <div class="card spotlight-card">
+        <div class="panel-head">
+          <div>
+            <h2>Safe Group Ordering + Split Bill</h2>
+            <div class="muted small-text">Share one expiring link — every friend adds under <strong>their own</strong> diet &amp; allergens. Only you preview and confirm.</div>
+          </div>
+          <button type="button" id="refresh-groups-btn" class="ghost-btn">Refresh</button>
+        </div>
+        <form id="create-group-form" class="inline-form" style="margin-bottom:0.85rem;">
+          <input type="text" id="group-title-input" placeholder="Team Lunch / Flatmates Dinner" maxlength="100" required />
+          <button type="submit" class="primary-btn">Create Share Link</button>
+        </form>
+        <div id="new-group-link-box" class="token-box hidden"></div>
+        <div id="group-list" class="order-history-list"><p class="muted">No group orders yet.</p></div>
       </div>
     </section>
 

@@ -352,3 +352,59 @@ class Message(Base):
     )
 
     session: Mapped[ChatSession] = relationship(back_populates="messages")
+
+
+class GroupOrder(Base):
+    __tablename__ = "group_orders"
+    __table_args__ = (
+        CheckConstraint("status IN ('OPEN', 'CLOSED', 'ORDERED')", name="valid_group_status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
+    host_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(100), nullable=False)
+    city: Mapped[str] = mapped_column(String(64), nullable=False)
+    restaurant_id: Mapped[str | None] = mapped_column(
+        String(16), ForeignKey("restaurants.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(16), default="OPEN", nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    items: Mapped[list["GroupItem"]] = relationship(
+        back_populates="group", cascade="all, delete-orphan"
+    )
+
+
+class GroupItem(Base):
+    __tablename__ = "group_items"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="pos_group_qty"),
+        CheckConstraint("unit_price >= 0", name="nonneg_group_unit_price"),
+        CheckConstraint(
+            "participant_diet IN ('veg', 'jain', 'eggetarian', 'nonveg')",
+            name="valid_participant_diet",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
+    group_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("group_orders.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    participant_name: Mapped[str] = mapped_column(String(60), nullable=False)
+    participant_diet: Mapped[str] = mapped_column(String(20), nullable=False)
+    participant_allergens: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    dish_id: Mapped[str] = mapped_column(String(16), ForeignKey("dishes.id"), nullable=False)
+    dish_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    unit_price: Mapped[int] = mapped_column(Integer, nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    group: Mapped[GroupOrder] = relationship(back_populates="items")
