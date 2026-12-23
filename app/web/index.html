@@ -230,13 +230,17 @@
         <div class="panel-head">
           <div>
             <h2>Explore Safe Menu</h2>
-            <div class="muted small-text">Real dishes filtered by your active city, diet, allergens, and budget. Every hot dish shows gentle steam animation — no mismatched stock photos.</div>
+            <div class="muted small-text">120 kitchens &amp; 3,000 dishes across 6 cities (20 kitchens / 500 dishes per city). Safe diet &amp; allergen rules always stay enforced.</div>
           </div>
-          <button type="button" id="explore-refresh-btn" class="ghost-btn">Refresh</button>
+          <div class="panel-actions">
+            <button type="button" id="explore-load-all-btn" class="ghost-btn">Load all menus</button>
+            <button type="button" id="explore-refresh-btn" class="ghost-btn">Refresh</button>
+          </div>
         </div>
 
-        <form id="explore-filter-form" class="explore-filters">
+        <form id="explore-filter-form" class="explore-filters explore-filters-wide">
           <input type="search" id="explore-search" placeholder="Search dish or restaurant (e.g. biryani, paneer, dosa)" />
+          <select id="explore-city"></select>
           <select id="explore-cuisine">
             <option value="">All cuisines</option>
           </select>
@@ -246,6 +250,7 @@
             <span>Open now</span>
           </label>
           <button type="submit" class="primary-btn">Filter</button>
+          <button type="button" id="explore-clear-btn" class="ghost-btn">Clear</button>
         </form>
 
         <div id="explore-summary" class="muted small-text" style="margin:0.6rem 0;"></div>

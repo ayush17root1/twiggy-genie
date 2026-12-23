@@ -679,7 +679,7 @@
 
   async function loadCities() {
     const data = await api("/api/cities");
-    for (const selectId of ["signup-city", "profile-city", "quick-city"]) {
+    for (const selectId of ["signup-city", "profile-city", "quick-city", "explore-city"]) {
       const select = el(selectId);
       if (!select) continue;
       clear(select);
@@ -1006,10 +1006,8 @@
     el("profile-allergens").value = (p.allergens || []).join(", ");
     el("profile-budget").value = p.default_budget ?? "";
     el("profile-address").value = p.address || "";
-    const exploreBudget = el("explore-max-price");
-    if (exploreBudget && !exploreBudget.value && p.default_budget !== null && p.default_budget !== undefined) {
-      exploreBudget.value = String(p.default_budget);
-    }
+    const exploreCity = el("explore-city");
+    if (exploreCity && p.city) exploreCity.value = p.city;
     renderProfilePills(p);
     renderQuickPrompts();
   }
@@ -1162,16 +1160,170 @@
     });
   }
 
-  async function loadExploreMenu() {
+  function createDishPlateSvg(dishName, cuisine) {
+    const s = `${dishName || ""} ${cuisine || ""}`.toLowerCase();
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const mkSvg = (tag, attrs = {}, parent = null) => {
+      const n = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+      if (parent) parent.appendChild(n);
+      return n;
+    };
+    const svg = mkSvg("svg", { viewBox: "0 0 64 64", class: "dish-plate-svg", "aria-hidden": "true" });
+
+    // Base warm plate / rim glow
+    if (/biryani|pulao|rice|khichdi/.test(s)) {
+      mkSvg("ellipse", { cx: 32, cy: 48, rx: 22, ry: 7, fill: "rgba(0,0,0,0.22)" }, svg);
+      mkSvg("path", { d: "M12 30 Q12 50 32 50 Q52 50 52 30 Z", fill: "#C95226", stroke: "#181520", "stroke-width": 2.2 }, svg);
+      mkSvg("ellipse", { cx: 32, cy: 30, rx: 21, ry: 9, fill: "#FFF1C4", stroke: "#181520", "stroke-width": 2.2 }, svg);
+      mkSvg("ellipse", { cx: 32, cy: 29, rx: 16, ry: 6.5, fill: "#FFD15C" }, svg);
+      mkSvg("circle", { cx: 25, cy: 28, r: 2.2, fill: "#E6511E" }, svg);
+      mkSvg("circle", { cx: 39, cy: 31, r: 2, fill: "#B85C14" }, svg);
+      mkSvg("ellipse", { cx: 33, cy: 25, rx: 5, ry: 2.3, fill: "#1B8A56", transform: "rotate(-18 33 25)" }, svg);
+    } else if (/dosa|idli|uttapam|vada|south indian/.test(s)) {
+      mkSvg("ellipse", { cx: 32, cy: 46, rx: 24, ry: 8, fill: "#F5F5FA", stroke: "#181520", "stroke-width": 2.2 }, svg);
+      mkSvg("polygon", { points: "10,42 36,18 52,40", fill: "#E69B2E", stroke: "#181520", "stroke-width": 2.2, "stroke-linejoin": "round" }, svg);
+      mkSvg("path", { d: "M18 39 L37 22", stroke: "#9C5A10", "stroke-width": 1.6, opacity: 0.7 }, svg);
+      mkSvg("circle", { cx: 47, cy: 44, r: 6.2, fill: "#36E29C", stroke: "#181520", "stroke-width": 1.8 }, svg);
+      mkSvg("circle", { cx: 22, cy: 45, r: 5.5, fill: "#FF6E3A", stroke: "#181520", "stroke-width": 1.8 }, svg);
+    } else if (/noodle|ramen|momo|pasta|chinese|chow|hakka|manchurian/.test(s)) {
+      mkSvg("path", { d: "M10 30 Q10 52 32 52 Q54 52 54 30 Z", fill: "#282236", stroke: "#181520", "stroke-width": 2.2 }, svg);
+      mkSvg("ellipse", { cx: 32, cy: 30, rx: 22, ry: 8.5, fill: "#FFBE3B", stroke: "#181520", "stroke-width": 2.2 }, svg);
+      mkSvg("path", { d: "M16 30 Q24 23 32 30 T48 30", fill: "none", stroke: "#D97706", "stroke-width": 2.6, "stroke-linecap": "round" }, svg);
+      mkSvg("path", { d: "M18 34 Q26 27 34 34 T46 33", fill: "none", stroke: "#FFF1C4", "stroke-width": 2, "stroke-linecap": "round" }, svg);
+      mkSvg("line", { x1: 30, y1: 12, x2: 56, y2: 24, stroke: "#F97316", "stroke-width": 3, "stroke-linecap": "round" }, svg);
+      mkSvg("line", { x1: 36, y1: 10, x2: 58, y2: 20, stroke: "#FFD166", "stroke-width": 2.6, "stroke-linecap": "round" }, svg);
+      mkSvg("circle", { cx: 24, cy: 27, r: 2.3, fill: "#36E29C" }, svg);
+    } else if (/pizza|burger|roll|wrap|sandwich|kathi|taco/.test(s)) {
+      mkSvg("polygon", { points: "12,48 32,12 52,48", fill: "#F6B93B", stroke: "#181520", "stroke-width": 2.3, "stroke-linejoin": "round" }, svg);
+      mkSvg("path", { d: "M12 45 Q32 52 52 45 L50 51 Q32 58 14 51 Z", fill: "#C97A1A", stroke: "#181520", "stroke-width": 2 }, svg);
+      mkSvg("circle", { cx: 30, cy: 32, r: 4, fill: "#E8324F", stroke: "#181520", "stroke-width": 1.3 }, svg);
+      mkSvg("circle", { cx: 39, cy: 40, r: 3.6, fill: "#E8324F", stroke: "#181520", "stroke-width": 1.3 }, svg);
+      mkSvg("ellipse", { cx: 25, cy: 42, rx: 3.6, ry: 2, fill: "#1B8A56" }, svg);
+    } else if (/cake|gulab|kheer|sweet|dessert|brownie|halwa|ice cream|pastry|waffle/.test(s)) {
+      mkSvg("ellipse", { cx: 32, cy: 48, rx: 20, ry: 6.5, fill: "#FFE4EC", stroke: "#181520", "stroke-width": 2 }, svg);
+      mkSvg("path", { d: "M18 46 V32 Q32 20 46 32 V46 Z", fill: "#FF8FAB", stroke: "#181520", "stroke-width": 2.2 }, svg);
+      mkSvg("path", { d: "M18 35 Q25 40 32 34 T46 35", fill: "none", stroke: "#FFFDF9", "stroke-width": 3, "stroke-linecap": "round" }, svg);
+      mkSvg("circle", { cx: 32, cy: 20, r: 4.5, fill: "#E82646", stroke: "#181520", "stroke-width": 1.8 }, svg);
+    } else if (/chai|tea|coffee|lassi|shake|juice|drink|cooler|soda|mojito/.test(s)) {
+      mkSvg("path", { d: "M22 18 H42 L38 52 H26 Z", fill: "#FFBE3B", stroke: "#181520", "stroke-width": 2.2, "stroke-linejoin": "round" }, svg);
+      mkSvg("path", { d: "M23 26 H41 L38 51 H26 Z", fill: "#FF7B29", opacity: 0.72 }, svg);
+      mkSvg("line", { x1: 35, y1: 10, x2: 32, y2: 30, stroke: "#36E29C", "stroke-width": 3, "stroke-linecap": "round" }, svg);
+      mkSvg("ellipse", { cx: 32, cy: 18, rx: 10, ry: 3, fill: "#FFFDF9", stroke: "#181520", "stroke-width": 1.8 }, svg);
+    } else if (/tikka|kebab|tandoor|fry|wing|skewer|chaat|samosa|pakora|momo/.test(s)) {
+      mkSvg("ellipse", { cx: 32, cy: 40, rx: 24, ry: 12, fill: "#282236", stroke: "#181520", "stroke-width": 2.2 }, svg);
+      mkSvg("line", { x1: 14, y1: 42, x2: 50, y2: 24, stroke: "#D4DCE6", "stroke-width": 2.6, "stroke-linecap": "round" }, svg);
+      mkSvg("circle", { cx: 22, cy: 38, r: 5.5, fill: "#E6511E", stroke: "#181520", "stroke-width": 1.6 }, svg);
+      mkSvg("circle", { cx: 32, cy: 33, r: 5.5, fill: "#FF7B29", stroke: "#181520", "stroke-width": 1.6 }, svg);
+      mkSvg("circle", { cx: 42, cy: 28, r: 5.2, fill: "#36E29C", stroke: "#181520", "stroke-width": 1.6 }, svg);
+    } else {
+      // Rich glossy curry / masala / paneer / dal bowl
+      mkSvg("path", { d: "M10 31 Q10 52 32 52 Q54 52 54 31 Z", fill: "#B8471E", stroke: "#181520", "stroke-width": 2.2 }, svg);
+      mkSvg("ellipse", { cx: 32, cy: 31, rx: 22, ry: 9, fill: "#FF6E2E", stroke: "#181520", "stroke-width": 2.2 }, svg);
+      mkSvg("path", { d: "M21 31 Q32 23 43 31 Q32 37 21 31", fill: "none", stroke: "#FFF5DC", "stroke-width": 2.4, "stroke-linecap": "round" }, svg);
+      mkSvg("rect", { x: 25, y: 26, width: 6, height: 6, rx: 1.5, fill: "#FFFDF5", stroke: "#D97706", "stroke-width": 1.2 }, svg);
+      mkSvg("rect", { x: 35, y: 28, width: 6, height: 6, rx: 1.5, fill: "#FFFDF5", stroke: "#D97706", "stroke-width": 1.2 }, svg);
+    }
+    return svg;
+  }
+
+  function renderExploreCards(cards, { fullMode = false, cityLabel = "", totalKitchens = 0, hiddenNote = "" } = {}) {
     const grid = el("explore-grid");
     const summary = el("explore-summary");
+    if (!grid) return;
+    recordDishMeta(cards.map((c) => c.dish));
+    clear(grid);
+    if (summary) {
+      const modeText = fullMode ? "full menus loaded" : "preview: up to 3 dishes/kitchen — click 'Load all menus' to see all ~500";
+      summary.textContent = `Showing ${cards.length} safe dish(es) across ${totalKitchens} kitchen(s) in ${cityLabel} (${state.profile.diet.toUpperCase()} · ${modeText}).${hiddenNote}`;
+    }
+    if (!cards.length) {
+      grid.appendChild(mk("p", "muted", "No matching safe dishes found. Try clicking 'Clear' or unchecking 'Open now' (safety rules stay enforced)."));
+      return;
+    }
+
+    for (const { rest, dish } of cards) {
+      const card = mk("article", "dish-card");
+      const top = mk("div", "dish-card-top");
+
+      const leftGroup = mk("div", "");
+      leftGroup.style.display = "flex";
+      leftGroup.style.gap = "0.7rem";
+      leftGroup.style.alignItems = "flex-start";
+
+      const emblem = mk("div", "dish-card-emblem is-plate");
+      const isHot = Number(dish.spice_level || 0) >= 1 || /biryani|curry|masala|tikka|noodle|soup|dosa|dal|paneer|roti|naan|kadai|korma|fry|momo|ramen|rice|roll|pulao|chai|coffee/i.test(dish.name || "");
+      if (isHot) emblem.appendChild(createSteamSvg());
+      emblem.appendChild(createDishPlateSvg(dish.name, rest.cuisine));
+      leftGroup.appendChild(emblem);
+
+      const titleWrap = mk("div", "");
+      titleWrap.appendChild(mk("div", "dish-card-title", dish.name));
+      titleWrap.appendChild(mk("div", "dish-card-rest", `${rest.name} · ${rest.cuisine} · ${rest.eta_minutes} min`));
+      leftGroup.appendChild(titleWrap);
+
+      top.appendChild(leftGroup);
+      top.appendChild(mk("div", "dish-card-price", `₹${dish.price}`));
+      card.appendChild(top);
+
+      const meta = mk("div", "dish-card-meta");
+      meta.appendChild(mk("span", "dt-badge", formatVegLabel(dish.veg_type)));
+      if (dish.jain_friendly) meta.appendChild(mk("span", "dt-badge is-jain", "Jain"));
+      meta.appendChild(mk("span", "dt-badge", `Spice ${dish.spice_level ?? 0}/5`));
+      meta.appendChild(mk("span", `dt-badge ${rest.is_open ? "is-jain" : ""}`, rest.is_open ? "Open" : "Closed"));
+      card.appendChild(meta);
+
+      const allgText = Array.isArray(dish.allergens)
+        ? (dish.allergens.length ? `Allergens: ${dish.allergens.join(", ")}` : "Allergens: none listed")
+        : "Allergens: unknown (blocked)";
+      card.appendChild(mk("div", "dish-card-allergens", allgText));
+
+      const actions = mk("div", "dish-card-actions");
+      const askBtn = mk("button", "primary-btn ask-genie-btn", "Ask Genie about this");
+      askBtn.type = "button";
+      askBtn.addEventListener("click", () => {
+        switchTab("chat");
+        const input = el("chat-input");
+        input.value = `Tell me about ${dish.name} (${dish.dish_id}) from ${rest.name} — check my allergens, budget fit, and suggest a pairing.`;
+        input.focus();
+      });
+      actions.appendChild(askBtn);
+
+      if (!fullMode) {
+        const menuBtn = mk("button", "ghost-btn view-menu-btn", "Full menu");
+        menuBtn.type = "button";
+        menuBtn.addEventListener("click", async () => {
+          menuBtn.disabled = true;
+          try {
+            const m = await api(`/api/restaurants/${encodeURIComponent(rest.id)}/menu?diet=${encodeURIComponent(state.profile.diet)}`);
+            const fullCards = (m.dishes || []).map((d) => ({ rest: m.restaurant || rest, dish: d }));
+            const hiddenTxt = m.hidden_count ? ` (${m.hidden_count} unsafe dish(es) hidden by your diet/allergens.)` : "";
+            renderExploreCards(fullCards, { fullMode: true, cityLabel: rest.name, totalKitchens: 1, hiddenNote: hiddenTxt });
+          } catch (err) {
+            menuBtn.disabled = false;
+            const summaryEl = el("explore-summary");
+            if (summaryEl) summaryEl.textContent = err.message;
+          }
+        });
+        actions.appendChild(menuBtn);
+      }
+
+      card.appendChild(actions);
+      grid.appendChild(card);
+    }
+  }
+
+  async function loadExploreMenu(loadAllMenus = false) {
+    const grid = el("explore-grid");
     const cuisineSel = el("explore-cuisine");
+    const citySel = el("explore-city");
     if (!grid || !state.profile) return;
     clear(grid);
-    grid.appendChild(mk("p", "muted", "Loading safe dishes for your profile…"));
+    grid.appendChild(mk("p", "muted", loadAllMenus ? "Loading full menus for all matching kitchens…" : "Loading safe dishes for your profile…"));
 
+    const chosenCity = (citySel && citySel.value) || state.profile.city;
     const params = new URLSearchParams();
-    params.set("city", state.profile.city);
+    params.set("city", chosenCity);
     params.set("diet", state.profile.diet);
     for (const a of state.profile.allergens || []) params.append("exclude_allergens", a);
     const q = el("explore-search").value.trim();
@@ -1195,72 +1347,32 @@
         }
       }
 
-      const cards = [];
-      for (const rest of restaurants) {
-        for (const dish of rest.dishes || []) {
-          cards.push({ rest, dish });
+      let cards = [];
+      let hiddenSum = 0;
+      if (loadAllMenus && restaurants.length) {
+        const menuParams = new URLSearchParams();
+        menuParams.set("diet", state.profile.diet);
+        for (const a of state.profile.allergens || []) menuParams.append("exclude_allergens", a);
+        if (q) menuParams.set("query", q);
+        if (maxP) menuParams.set("max_price", maxP);
+        const menuResults = await Promise.all(
+          restaurants.map((rest) =>
+            api(`/api/restaurants/${encodeURIComponent(rest.id)}/menu?${menuParams.toString()}`)
+              .then((m) => ({ rest: m.restaurant || rest, dishes: m.dishes || [], hidden: m.hidden_count || 0 }))
+              .catch(() => ({ rest, dishes: rest.dishes || [], hidden: 0 })),
+          ),
+        );
+        for (const entry of menuResults) {
+          hiddenSum += entry.hidden;
+          for (const dish of entry.dishes) cards.push({ rest: entry.rest, dish });
+        }
+      } else {
+        for (const rest of restaurants) {
+          for (const dish of rest.dishes || []) cards.push({ rest, dish });
         }
       }
-      recordDishMeta(cards.map((c) => c.dish));
-      clear(grid);
-      if (summary) {
-        summary.textContent = `Showing ${cards.length} safe dish(es) across ${restaurants.length} kitchen(s) in ${state.profile.city} (${state.profile.diet.toUpperCase()}).`;
-      }
-      if (!cards.length) {
-        grid.appendChild(mk("p", "muted", "No matching safe dishes found. Try broadening search, cuisine, or budget (safety rules stay enforced)."));
-        return;
-      }
-
-      for (const { rest, dish } of cards) {
-        const card = mk("article", "dish-card");
-        const top = mk("div", "dish-card-top");
-
-        const leftGroup = mk("div", "");
-        leftGroup.style.display = "flex";
-        leftGroup.style.gap = "0.65rem";
-        leftGroup.style.alignItems = "flex-start";
-
-        const emblem = mk("div", "dish-card-emblem");
-        const isHot = Number(dish.spice_level || 0) >= 1 || /biryani|curry|masala|tikka|noodle|soup|dosa|dal|paneer|roti|naan|kadai|korma|fry|momo|ramen|rice|roll|pulao/i.test(dish.name || "");
-        if (isHot) emblem.appendChild(createSteamSvg());
-        if (window.ChefGenie) emblem.appendChild(window.ChefGenie.createHeadLogo(26));
-        leftGroup.appendChild(emblem);
-
-        const titleWrap = mk("div", "");
-        titleWrap.appendChild(mk("div", "dish-card-title", dish.name));
-        titleWrap.appendChild(mk("div", "dish-card-rest", `${rest.name} · ${rest.cuisine} · ${rest.eta_minutes} min`));
-        leftGroup.appendChild(titleWrap);
-
-        top.appendChild(leftGroup);
-        top.appendChild(mk("div", "dish-card-price", `₹${dish.price}`));
-        card.appendChild(top);
-
-        const meta = mk("div", "dish-card-meta");
-        meta.appendChild(mk("span", "dt-badge", formatVegLabel(dish.veg_type)));
-        if (dish.jain_friendly) meta.appendChild(mk("span", "dt-badge is-jain", "Jain"));
-        meta.appendChild(mk("span", "dt-badge", `Spice ${dish.spice_level ?? 0}/5`));
-        meta.appendChild(mk("span", `dt-badge ${rest.is_open ? "is-jain" : ""}`, rest.is_open ? "Open" : "Closed"));
-        card.appendChild(meta);
-
-        const allgText = Array.isArray(dish.allergens)
-          ? (dish.allergens.length ? `Allergens: ${dish.allergens.join(", ")}` : "Allergens: none listed")
-          : "Allergens: unknown (blocked)";
-        card.appendChild(mk("div", "dish-card-allergens", allgText));
-
-        const actions = mk("div", "dish-card-actions");
-        const askBtn = mk("button", "primary-btn ask-genie-btn", "Ask Genie about this");
-        askBtn.type = "button";
-        askBtn.addEventListener("click", () => {
-          switchTab("chat");
-          const input = el("chat-input");
-          input.value = `Tell me about ${dish.name} (${dish.dish_id}) from ${rest.name} — check my allergens, budget fit, and suggest a pairing.`;
-          input.focus();
-        });
-        actions.appendChild(askBtn);
-        card.appendChild(actions);
-
-        grid.appendChild(card);
-      }
+      const hiddenNote = hiddenSum > 0 ? ` ${hiddenSum} unsafe dish(es) hidden by safety rules.` : "";
+      renderExploreCards(cards, { fullMode: loadAllMenus, cityLabel: chosenCity, totalKitchens: restaurants.length, hiddenNote });
       state.exploreLoaded = true;
     } catch (err) {
       clear(grid);
@@ -1294,7 +1406,33 @@
     });
   }
   const exploreRefreshBtn = el("explore-refresh-btn");
-  if (exploreRefreshBtn) exploreRefreshBtn.addEventListener("click", () => loadExploreMenu());
+  if (exploreRefreshBtn) exploreRefreshBtn.addEventListener("click", () => loadExploreMenu(false));
+  const exploreLoadAllBtn = el("explore-load-all-btn");
+  if (exploreLoadAllBtn) exploreLoadAllBtn.addEventListener("click", () => loadExploreMenu(true));
+  const exploreClearBtn = el("explore-clear-btn");
+  if (exploreClearBtn) {
+    exploreClearBtn.addEventListener("click", () => {
+      el("explore-search").value = "";
+      el("explore-cuisine").value = "";
+      el("explore-max-price").value = "";
+      el("explore-open-now").checked = false;
+      if (state.profile) el("explore-city").value = state.profile.city;
+      loadExploreMenu(false);
+    });
+  }
+  const exploreCitySel = el("explore-city");
+  if (exploreCitySel) {
+    exploreCitySel.addEventListener("change", () => {
+      const cuisineSel = el("explore-cuisine");
+      if (cuisineSel) {
+        clear(cuisineSel);
+        const defOpt = mk("option", "", "All cuisines");
+        defOpt.value = "";
+        cuisineSel.appendChild(defOpt);
+      }
+      loadExploreMenu(false);
+    });
+  }
 
   async function loadGroups() {
     const list = el("group-list");
