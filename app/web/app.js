@@ -173,15 +173,103 @@
         mkSvg("circle", { cx: x, cy: y, r: 2.3, fill: "none", stroke: "#1C1613", "stroke-width": 1.8 }, svg);
       }
 
+      // Original crunchy nacho platter + salsa cup right next to the rotating pizza
+      const nSvg = mkSvg("svg", { viewBox: "0 0 68 58", class: `border-nachos${isRight ? " is-alt" : ""}` });
+      // Back left tortilla chip
+      mkSvg("polygon", { points: "6,40 24,10 38,40", fill: "#F6B93B", stroke: "#1C1613", "stroke-width": 2.2, "stroke-linejoin": "round" }, nSvg);
+      // Back right tortilla chip
+      mkSvg("polygon", { points: "24,38 44,6 60,38", fill: "#E5A024", stroke: "#1C1613", "stroke-width": 2.2, "stroke-linejoin": "round" }, nSvg);
+      // Front hero tortilla chip
+      mkSvg("polygon", { points: "16,48 34,16 52,48", fill: "#FFD15C", stroke: "#1C1613", "stroke-width": 2.3, "stroke-linejoin": "round" }, nSvg);
+      // Melted cheese drizzle + toasted spots
+      mkSvg("path", { d: "M27 29 Q34 36 41 29 Q39 39 34 34 Q29 40 27 29 Z", fill: "#FF8C1A", stroke: "#C45B00", "stroke-width": 1.1 }, nSvg);
+      mkSvg("circle", { cx: 28, cy: 40, r: 1.5, fill: "#B87514" }, nSvg);
+      mkSvg("circle", { cx: 40, cy: 41, r: 1.3, fill: "#B87514" }, nSvg);
+      // Jalapeno ring
+      mkSvg("circle", { cx: 34, cy: 25, r: 2.6, fill: "#1B6B45", stroke: "#36E29C", "stroke-width": 1.2 }, nSvg);
+      // Mini salsa dip cup
+      mkSvg("path", { d: "M46,38 H63 L60,52 H49 Z", fill: "#E8324F", stroke: "#1C1613", "stroke-width": 1.9, "stroke-linejoin": "round" }, nSvg);
+      mkSvg("ellipse", { cx: 54.5, cy: 38, rx: 8.5, ry: 3, fill: "#FF5C28", stroke: "#1C1613", "stroke-width": 1.6 }, nSvg);
+
       if (isRight) {
+        pair.appendChild(nSvg);
         pair.appendChild(svg);
         pair.appendChild(wSvg);
       } else {
         pair.appendChild(wSvg);
         pair.appendChild(svg);
+        pair.appendChild(nSvg);
       }
       host.appendChild(pair);
     }
+  }
+
+  function launchRollingSoda() {
+    const stage = el("rolling-soda-stage");
+    if (!stage) return;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    clear(stage);
+
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const mkSvg = (tag, attrs = {}, parent = null) => {
+      const n = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+      if (parent) parent.appendChild(n);
+      return n;
+    };
+
+    const makeCanSvg = (labelTop, labelMain) => {
+      const svg = mkSvg("svg", { viewBox: "0 0 80 112", class: "rolling-soda-can" });
+      const defs = mkSvg("defs", {}, svg);
+      const grad = mkSvg("linearGradient", { id: `sodaChrome_${labelMain}`, x1: "0%", y1: "0%", x2: "100%", y2: "0%" }, defs);
+      mkSvg("stop", { offset: "0%", "stop-color": "#A7B0BA" }, grad);
+      mkSvg("stop", { offset: "28%", "stop-color": "#F5F7FA" }, grad);
+      mkSvg("stop", { offset: "62%", "stop-color": "#C9D0D8" }, grad);
+      mkSvg("stop", { offset: "100%", "stop-color": "#7B848E" }, grad);
+
+      // Metallic silver can body
+      mkSvg("rect", { x: 14, y: 16, width: 52, height: 80, rx: 10, fill: `url(#sodaChrome_${labelMain})`, stroke: "#181520", "stroke-width": 2.6 }, svg);
+      // Top & bottom aluminum rims
+      mkSvg("ellipse", { cx: 40, cy: 17, rx: 24, ry: 5.5, fill: "#E7ECF2", stroke: "#181520", "stroke-width": 2.2 }, svg);
+      mkSvg("ellipse", { cx: 40, cy: 17, rx: 13, ry: 2.8, fill: "#9AA3AE" }, svg);
+      mkSvg("rect", { x: 35, y: 13.5, width: 10, height: 4, rx: 1.5, fill: "#D4DCE6", stroke: "#181520", "stroke-width": 1.3 }, svg);
+      mkSvg("ellipse", { cx: 40, cy: 95, rx: 22, ry: 4.5, fill: "#8C95A0", stroke: "#181520", "stroke-width": 2 }, svg);
+      // Ruby-red crisp zero-sugar diagonal wave
+      mkSvg("path", { d: "M15 44 Q40 28 65 44 V78 Q40 64 15 78 Z", fill: "#E82646" }, svg);
+      mkSvg("path", { d: "M15 42 Q40 26 65 42", fill: "none", stroke: "#FFBE3B", "stroke-width": 2.4 }, svg);
+      // Condensation droplets
+      mkSvg("circle", { cx: 23, cy: 29, r: 2, fill: "#fff", opacity: 0.8 }, svg);
+      mkSvg("circle", { cx: 57, cy: 84, r: 2.2, fill: "#fff", opacity: 0.72 }, svg);
+      mkSvg("circle", { cx: 54, cy: 27, r: 1.4, fill: "#fff", opacity: 0.82 }, svg);
+      // Original crisp zero-sugar branding (no trademarked logos)
+      const t1 = mkSvg("text", { x: 40, y: 50, "text-anchor": "middle", fill: "#FFFFFF", "font-size": "9.5", "font-weight": "800", "letter-spacing": "1.6", "font-family": "Plus Jakarta Sans, sans-serif" }, svg);
+      t1.textContent = labelTop;
+      const t2 = mkSvg("text", { x: 40, y: 66, "text-anchor": "middle", fill: "#FFFFFF", "font-size": "13.5", "font-weight": "800", "font-family": "Fraunces, Georgia, serif" }, svg);
+      t2.textContent = labelMain;
+      return svg;
+    };
+
+    const addRunner = (laneClass, topLabel, mainLabel, trailFirst) => {
+      const runner = mk("div", `rolling-soda-runner${laneClass ? ` ${laneClass}` : ""}`);
+      const trail = mk("div", "fizz-trail");
+      for (let i = 0; i < 4; i++) trail.appendChild(mk("span", "fizz-dot"));
+      const can = makeCanSvg(topLabel, mainLabel);
+      if (trailFirst) {
+        runner.appendChild(trail);
+        runner.appendChild(can);
+      } else {
+        runner.appendChild(can);
+        runner.appendChild(trail);
+      }
+      stage.appendChild(runner);
+    };
+
+    addRunner("", "DIET", "FIZZ", true);
+    addRunner("lane-top", "ZERO", "COLA", false);
+
+    setTimeout(() => {
+      clear(stage);
+    }, 6200);
   }
 
   function showQuoteAt(index, fade = false) {
@@ -1747,11 +1835,18 @@
     });
   }
   try {
-    applyTheme(localStorage.getItem(THEME_KEY) || "light");
+    applyTheme(localStorage.getItem(THEME_KEY) || "dark");
   } catch (_e) {
-    applyTheme("light");
+    applyTheme("dark");
+  }
+  const logoSlotEl = el("brand-chef-logo");
+  if (logoSlotEl) {
+    logoSlotEl.style.cursor = "pointer";
+    logoSlotEl.title = "Replay fizz!";
+    logoSlotEl.addEventListener("click", () => launchRollingSoda());
   }
   renderBorderPizzas();
+  launchRollingSoda();
   initSpotlight();
   bootstrapSession();
 })();
