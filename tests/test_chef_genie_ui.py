@@ -14,7 +14,15 @@ WEB_DIR = PROJECT_ROOT / "app" / "web"
 
 def test_no_food_images_or_unsafe_dom_in_web_files() -> None:
     assert not (WEB_DIR / "assets").exists()
-    for fname in ("index.html", "styles.css", "app.js", "chef.js", "chef.css", "dev_chef.html"):
+    for fname in (
+        "index.html",
+        "styles.css",
+        "app.js",
+        "chef.js",
+        "chef.css",
+        "voice.js",
+        "dev_chef.html",
+    ):
         text = (WEB_DIR / fname).read_text(encoding="utf-8")
         assert "/static/assets/" not in text, fname
         assert "DISH_ART" not in text, fname
@@ -120,3 +128,26 @@ def test_agent_chef_event_helpers() -> None:
     assert meta[0]["dish_id"] == "D0001"
     assert meta[0]["allergens"] == ["dairy"]
     assert meta[0]["jain_friendly"] is True
+
+
+def test_voice_module_supports_en_in_hi_in_and_safe_fallback() -> None:
+    voice_js = (WEB_DIR / "voice.js").read_text(encoding="utf-8")
+    index_html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    for required in (
+        "SpeechRecognition",
+        "webkitSpeechRecognition",
+        "speechSynthesis",
+        "en-IN",
+        "hi-IN",
+        "cleanForSpeech",
+    ):
+        assert required in voice_js, required
+    for elem_id in (
+        "mic-btn",
+        "voice-lang-btn",
+        "voice-reply-btn",
+        "voice-stop-btn",
+        "voice-status",
+    ):
+        assert elem_id in index_html, elem_id
+    assert "/static/voice.js" in index_html

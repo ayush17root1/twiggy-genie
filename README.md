@@ -260,4 +260,5 @@ python -m scripts.run_evals \
   - **G3** Live order tracking card pushed into the chat via SSE ✅
 - **Bonus:**
   - **Hinglish:** parser vocabulary + eval cases ([evals/hinglish_cases.json](evals/hinglish_cases.json)) ✅
-  - Voice ordering, weather/time suggestions, and group orders: future work.
+  - **Voice ordering (speech in & out):** Web Speech API (`en-IN` / `hi-IN`) + `speechSynthesis` with replay button & text fallback ([app/web/voice.js](app/web/voice.js)); never bypasses cart preview or `"yes"` confirmation ✅
+  - Weather/time suggestions and group orders: future work.

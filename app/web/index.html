@@ -139,11 +139,21 @@
           <!-- Chef Genie + lined-paper HTML notepad (compact strip on 360px phones) -->
           <div id="chef-stage" class="chef-dock"></div>
 
+          <div class="voice-bar" id="voice-bar">
+            <div class="voice-controls">
+              <button type="button" id="voice-lang-btn" class="ghost-btn voice-pill" title="Switch voice recognition language">en-IN</button>
+              <button type="button" id="voice-reply-btn" class="ghost-btn voice-pill" aria-pressed="false" title="Read Chef Genie's replies aloud">Voice reply: Off</button>
+              <button type="button" id="voice-stop-btn" class="ghost-btn voice-pill hidden">Stop speaking</button>
+            </div>
+            <span id="voice-status" class="voice-status muted" role="status" aria-live="polite"></span>
+          </div>
+
           <form id="chat-form" class="chat-input-row">
+            <button type="button" id="mic-btn" class="mic-btn" aria-pressed="false" aria-label="Start voice ordering" title="Speak your order (en-IN / hi-IN)">Mic</button>
             <input
               type="text"
               id="chat-input"
-              placeholder="Try: kuch sasta khilao, or spicy veg under ₹300 in 30 min"
+              placeholder="Speak or type: spicy veg under ₹300 in 30 min"
               autocomplete="off"
               required
             />
@@ -224,6 +234,7 @@
   </main>
 
   <script src="/static/chef.js"></script>
+  <script src="/static/voice.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

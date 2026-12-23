@@ -15,6 +15,7 @@
     chef: null,
     authChef: null,
     pendingCartAction: null,
+    voice: null,
   };
 
   const BLOCKED_ERROR_CODES = new Set([
@@ -570,6 +571,12 @@
       }
       wrap.appendChild(details);
     }
+    if (role === "assistant" && text && state.voice && state.voice.getState().ttsSupported) {
+      const replayBtn = mk("button", "ghost-btn replay-btn", "Listen");
+      replayBtn.type = "button";
+      replayBtn.addEventListener("click", () => state.voice.speak(text, true));
+      wrap.appendChild(replayBtn);
+    }
     row.appendChild(wrap);
     container.appendChild(row);
     container.scrollTop = container.scrollHeight;
@@ -846,6 +853,9 @@
             }
             const activePreview = payload.preview || lastPreview;
             renderPreviewCard(activePreview, payload.state);
+            if (state.voice && finalReply) {
+              state.voice.speak(finalReply);
+            }
             if (state.chef && !payload.order) {
               if (payload.state === "AWAITING_HIGH_VALUE") {
                 state.chef.setState("double_checking");
@@ -925,6 +935,77 @@
       state.chef = window.ChefGenie.mount(chatStage, { compact: true, showNotepad: true });
       state.chef.setState("greeting", { immediate: true, announce: false });
     }
+  }
+
+  // Voice ordering setup (Web Speech API, en-IN / hi-IN, text fallback safe).
+  // Voice strictly feeds #chat-form — NEVER bypasses preview or "yes" confirmation.
+  if (window.TwiggyVoice) {
+    const micBtn = el("mic-btn");
+    const langBtn = el("voice-lang-btn");
+    const replyBtn = el("voice-reply-btn");
+    const stopBtn = el("voice-stop-btn");
+    const voiceStatus = el("voice-status");
+
+    state.voice = window.TwiggyVoice.create({
+      onInterim: (text) => {
+        if (text) el("chat-input").value = text;
+      },
+      onFinal: (text) => {
+        el("chat-input").value = text;
+        if (voiceStatus) voiceStatus.textContent = `Heard: "${text}"`;
+        el("chat-form").dispatchEvent(new Event("submit", { cancelable: true }));
+      },
+      onStateChange: (vs) => {
+        if (micBtn) {
+          micBtn.classList.toggle("is-listening", vs.listening);
+          micBtn.textContent = vs.listening ? "Stop" : "Mic";
+          micBtn.setAttribute("aria-pressed", String(vs.listening));
+          micBtn.disabled = !vs.sttSupported;
+          if (!vs.sttSupported) micBtn.title = "Voice input not supported in this browser — type instead";
+        }
+        if (langBtn) langBtn.textContent = vs.lang;
+        if (replyBtn) {
+          replyBtn.classList.toggle("is-on", vs.replyEnabled);
+          replyBtn.textContent = vs.replyEnabled ? "Voice reply: On" : "Voice reply: Off";
+          replyBtn.setAttribute("aria-pressed", String(vs.replyEnabled));
+          replyBtn.disabled = !vs.ttsSupported;
+        }
+        if (stopBtn) stopBtn.classList.toggle("hidden", !vs.speaking);
+        if (voiceStatus) {
+          if (vs.error) voiceStatus.textContent = vs.error;
+          else if (vs.listening) voiceStatus.textContent = `Listening (${vs.lang})… speak your order`;
+          else if (vs.speaking) voiceStatus.textContent = "Chef Genie is speaking…";
+          else if (!vs.sttSupported) voiceStatus.textContent = "Voice input unavailable in this browser — type anytime.";
+        }
+        if (state.chef && vs.listening) {
+          state.chef.setState("listening", { immediate: true, message: `Listening (${vs.lang})…` });
+        }
+      },
+    });
+
+    const initialVs = state.voice.getState();
+    if (replyBtn) {
+      replyBtn.classList.toggle("is-on", initialVs.replyEnabled);
+      replyBtn.textContent = initialVs.replyEnabled ? "Voice reply: On" : "Voice reply: Off";
+      replyBtn.setAttribute("aria-pressed", String(initialVs.replyEnabled));
+      replyBtn.disabled = !initialVs.ttsSupported;
+    }
+    if (langBtn) langBtn.textContent = initialVs.lang;
+    if (micBtn && !initialVs.sttSupported) {
+      micBtn.disabled = true;
+      if (voiceStatus) voiceStatus.textContent = "Voice input unavailable in this browser — type anytime.";
+    }
+
+    if (micBtn) micBtn.addEventListener("click", () => state.voice.toggleListening());
+    if (langBtn) langBtn.addEventListener("click", () => state.voice.toggleLang());
+    if (replyBtn) replyBtn.addEventListener("click", () => state.voice.toggleReply());
+    if (stopBtn) stopBtn.addEventListener("click", () => state.voice.stopSpeaking());
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") {
+        state.voice.stopListening();
+        state.voice.stopSpeaking();
+      }
+    });
   }
 
   initSpotlight();
