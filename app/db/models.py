@@ -408,3 +408,86 @@ class GroupItem(Base):
     )
 
     group: Mapped[GroupOrder] = relationship(back_populates="items")
+
+
+class NutritionItem(Base):
+    """Reference nutrition table for menu base dishes & common Indian home foods.
+
+    All macro values are nullable: NULL explicitly means "unavailable" (never invented).
+    """
+
+    __tablename__ = "nutrition_items"
+
+    slug: Mapped[str] = mapped_column(String(80), primary_key=True)
+    display_name: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
+    serving_unit: Mapped[str] = mapped_column(String(40), default="serving", nullable=False)
+    serving_grams: Mapped[float | None] = mapped_column(Float, nullable=True)
+    calories_kcal: Mapped[float | None] = mapped_column(Float, nullable=True)
+    protein_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    carbs_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sugar_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fat_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source: Mapped[str] = mapped_column(String(120), default="unavailable", nullable=False)
+    is_menu_base: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    aliases: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+
+
+class MealLog(Base):
+    """Per-user daily nutrition meal log (IST YYYY-MM-DD)."""
+
+    __tablename__ = "meal_logs"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="pos_meal_quantity"),
+        CheckConstraint(
+            "meal_slot IN ('breakfast', 'lunch', 'dinner', 'snack')",
+            name="valid_meal_slot",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    session_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("chat_sessions.id", ondelete="SET NULL"), nullable=True
+    )
+    food_slug: Mapped[str | None] = mapped_column(
+        String(80), ForeignKey("nutrition_items.slug", ondelete="SET NULL"), nullable=True
+    )
+    food_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    meal_slot: Mapped[str] = mapped_column(String(20), default="snack", nullable=False)
+    quantity: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
+    unit: Mapped[str] = mapped_column(String(40), default="serving", nullable=False)
+    calories_kcal: Mapped[float | None] = mapped_column(Float, nullable=True)
+    protein_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    carbs_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sugar_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fat_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    nutrition_source: Mapped[str] = mapped_column(
+        String(120), default="unavailable", nullable=False
+    )
+    log_date: Mapped[str] = mapped_column(String(10), index=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class SurpriseShownDish(Base):
+    """Tracks dishes already shown via Surprise Me per chat session so Try Another never repeats."""
+
+    __tablename__ = "surprise_shown_dishes"
+    __table_args__ = (UniqueConstraint("session_id", "dish_id", name="uq_surprise_session_dish"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
+    session_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("chat_sessions.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    dish_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("dishes.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )

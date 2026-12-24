@@ -14,6 +14,7 @@ from app.api.auth import router as auth_router
 from app.api.commerce import router as commerce_router
 from app.api.genie import router as genie_router
 from app.api.groups import router as groups_router
+from app.api.jaankari import router as jaankari_router
 from app.commerce.errors import CommerceError
 from app.config import Settings, get_settings
 from app.genie.agent import GenieAgent
@@ -67,6 +68,7 @@ def create_app(
     app.include_router(commerce_router)
     app.include_router(genie_router)
     app.include_router(groups_router)
+    app.include_router(jaankari_router)
 
     @app.get("/", include_in_schema=False)
     async def web_index() -> FileResponse:
