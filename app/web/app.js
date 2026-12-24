@@ -2039,6 +2039,8 @@
           else if (vs.listening) voiceStatus.textContent = `Listening (${vs.lang})… speak your order`;
           else if (vs.speaking) voiceStatus.textContent = "Chef Genie is speaking…";
           else if (!vs.sttSupported) voiceStatus.textContent = "Voice input unavailable in this browser — type anytime.";
+          else if (vs.notice) voiceStatus.textContent = vs.notice;
+          else if (vs.error === null) voiceStatus.textContent = "";
         }
         if (state.chef && vs.listening) {
           state.chef.setState("listening", { immediate: true, message: `Listening (${vs.lang})…` });

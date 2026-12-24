@@ -40,10 +40,42 @@
     let recognition = null;
     let listening = false;
     let speaking = false;
+    let stoppedByUser = false;
 
     const onInterim = typeof opts.onInterim === "function" ? opts.onInterim : () => {};
     const onFinal = typeof opts.onFinal === "function" ? opts.onFinal : () => {};
     const onStateChange = typeof opts.onStateChange === "function" ? opts.onStateChange : () => {};
+
+    function detachRecognition(rec) {
+      if (!rec) return;
+      rec.onstart = null;
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      if (recognition === rec) recognition = null;
+    }
+
+    function friendlyErrorMessage(errorCode, activeLang) {
+      const otherLang = activeLang === "hi-IN" ? "en-IN" : "hi-IN";
+      switch (errorCode) {
+        case "not-allowed":
+          return "Microphone permission denied. Allow mic access in your browser address bar, or type below.";
+        case "service-not-allowed":
+          return "Speech recognition is blocked by this browser or device settings. Try Chrome/Edge, or type below.";
+        case "no-speech":
+          return "Didn't catch any speech — tap Mic and try again.";
+        case "audio-capture":
+          return "No microphone found or it's in use by another app. Check your mic or type below.";
+        case "network":
+          return "Browser speech service unreachable (common in Brave, embedded previews, offline, or restricted networks). Try Chrome/Edge over HTTPS, or type below.";
+        case "language-not-supported":
+          return `Voice language ${activeLang} isn't supported here — tap ${otherLang} or type below.`;
+        case "aborted":
+          return "Voice input stopped — tap Mic to try again.";
+        default:
+          return "Voice input didn't work just now — try again or type below.";
+      }
+    }
 
     function emitState(extra = {}) {
       onStateChange({
@@ -113,15 +145,17 @@
     }
 
     function stopListening() {
-      if (recognition && listening) {
+      const rec = recognition;
+      stoppedByUser = true;
+      listening = false;
+      if (rec) {
         try {
-          recognition.stop();
+          rec.stop();
         } catch (_e) {
-          /* ignore */
+          detachRecognition(rec);
         }
       }
-      listening = false;
-      emitState();
+      emitState({ error: null });
     }
 
     function startListening() {
@@ -129,23 +163,48 @@
         emitState({ error: "Voice input isn't supported in this browser — please type below." });
         return false;
       }
+      if (window.isSecureContext === false) {
+        emitState({ error: "Microphone requires HTTPS or localhost — please type below." });
+        return false;
+      }
       stopSpeaking();
       if (listening) {
         stopListening();
         return false;
       }
-      recognition = new SpeechRec();
-      recognition.lang = lang;
-      recognition.continuous = false;
-      recognition.interimResults = true;
-      recognition.maxAlternatives = 1;
+      if (recognition) {
+        const prev = recognition;
+        detachRecognition(prev);
+        try {
+          prev.abort();
+        } catch (_e) {
+          /* ignore */
+        }
+      }
+
+      const rec = new SpeechRec();
+      const activeLang = lang;
+      recognition = rec;
+      stoppedByUser = false;
+      rec.lang = activeLang;
+      rec.continuous = false;
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
 
       let finalTranscript = "";
-      recognition.onstart = () => {
+      let lastInterim = "";
+      let hadError = false;
+      let submitted = false;
+
+      emitState({ error: null });
+
+      rec.onstart = () => {
+        if (recognition !== rec) return;
         listening = true;
         emitState({ error: null });
       };
-      recognition.onresult = (event) => {
+      rec.onresult = (event) => {
+        if (recognition !== rec) return;
         let interim = "";
         for (let i = event.resultIndex; i < event.results.length; i += 1) {
           const piece = event.results[i][0] ? event.results[i][0].transcript : "";
@@ -155,29 +214,51 @@
             interim += piece;
           }
         }
-        onInterim((finalTranscript + interim).trim());
+        lastInterim = interim.trim();
+        const combined = (finalTranscript + interim).trim();
+        if (combined) onInterim(combined);
       };
-      recognition.onerror = (event) => {
+      rec.onerror = (event) => {
+        if (recognition !== rec) return;
         listening = false;
-        const msg =
-          event.error === "not-allowed"
-            ? "Microphone permission denied. Allow mic access or type below."
-            : event.error === "no-speech"
-            ? "Didn't catch that — tap the mic to try again."
-            : `Voice input error (${event.error}). You can type below.`;
-        emitState({ error: msg });
+        const code = event && event.error ? String(event.error) : "unknown";
+        if (code === "aborted" && stoppedByUser) {
+          emitState({ error: null });
+          return;
+        }
+        hadError = true;
+        emitState({ error: friendlyErrorMessage(code, activeLang) });
       };
-      recognition.onend = () => {
+      rec.onend = () => {
+        if (recognition !== rec) return;
         listening = false;
+        const userStopped = stoppedByUser;
+        stoppedByUser = false;
+        detachRecognition(rec);
         const clean = finalTranscript.trim();
-        emitState();
-        if (clean) onFinal(clean);
+        if (hadError) {
+          emitState();
+          return;
+        }
+        if (clean && !submitted) {
+          submitted = true;
+          emitState({ error: null });
+          onFinal(clean);
+          return;
+        }
+        if (userStopped && lastInterim) {
+          emitState({ error: null, notice: "Stopped — check the text and press Send." });
+          return;
+        }
+        emitState({ error: null });
       };
       try {
-        recognition.start();
+        rec.start();
         return true;
       } catch (_e) {
         listening = false;
+        stoppedByUser = false;
+        detachRecognition(rec);
         emitState({ error: "Could not start microphone — try again or type below." });
         return false;
       }
