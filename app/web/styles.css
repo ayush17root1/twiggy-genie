@@ -1163,83 +1163,6 @@ h2 { font-size: 1.18rem; }
   border-color: rgba(255, 255, 255, 0.09);
 }
 
-/* ================= Rolling Diet Soda Can (Gen-Z app-open animation) ================= */
-.rolling-soda-stage {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 45;
-  overflow: hidden;
-}
-.rolling-soda-runner {
-  position: absolute;
-  left: -160px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  opacity: 0;
-  will-change: transform, opacity;
-  animation: sodaSweepAcross 4.2s cubic-bezier(0.28, 0.18, 0.32, 1) forwards;
-}
-.rolling-soda-runner.is-reverse {
-  left: auto;
-  right: -160px;
-  animation-name: sodaSweepAcrossReverse;
-}
-.rolling-soda-can-img {
-  display: block;
-  object-fit: contain;
-  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.5)) drop-shadow(0 0 12px rgba(232, 38, 70, 0.25));
-  animation: sodaCanRoll 0.9s linear infinite;
-}
-.rolling-soda-runner.is-reverse .rolling-soda-can-img {
-  animation-name: sodaCanRollReverse;
-}
-.fizz-trail {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-}
-.fizz-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 30% 30%, #fff, rgba(255, 210, 220, 0.35));
-  animation: fizzPop 0.7s ease-in-out infinite alternate;
-}
-.fizz-dot:nth-child(2) { width: 10px; height: 10px; animation-delay: 0.18s; }
-.fizz-dot:nth-child(3) { width: 5px; height: 5px; animation-delay: 0.34s; }
-.fizz-dot:nth-child(4) { width: 8px; height: 8px; animation-delay: 0.5s; }
-@keyframes sodaSweepAcross {
-  0% { transform: translateX(0) translateY(0); opacity: 0; }
-  7% { opacity: var(--can-opacity, 0.95); }
-  25% { transform: translateX(28vw) translateY(-18px); }
-  50% { transform: translateX(55vw) translateY(8px); }
-  75% { transform: translateX(85vw) translateY(-14px); }
-  92% { opacity: var(--can-opacity, 0.95); }
-  100% { transform: translateX(calc(100vw + 260px)) translateY(0); opacity: 0; }
-}
-@keyframes sodaSweepAcrossReverse {
-  0% { transform: translateX(0) translateY(0); opacity: 0; }
-  7% { opacity: var(--can-opacity, 0.92); }
-  30% { transform: translateX(-32vw) translateY(16px); }
-  62% { transform: translateX(-66vw) translateY(-12px); }
-  92% { opacity: var(--can-opacity, 0.9); }
-  100% { transform: translateX(calc(-100vw - 260px)) translateY(0); opacity: 0; }
-}
-@keyframes sodaCanRoll {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-@keyframes sodaCanRollReverse {
-  from { transform: rotate(360deg); }
-  to { transform: rotate(0deg); }
-}
-@keyframes fizzPop {
-  from { transform: translateY(4px) scale(0.7); opacity: 0.3; }
-  to { transform: translateY(-7px) scale(1.15); opacity: 0.95; }
-}
-
 /* ================= Crunchy Nacho Platter next to Border Pizzas ================= */
 .border-nachos {
   width: 58px;
@@ -1256,7 +1179,6 @@ h2 { font-size: 1.18rem; }
   to { transform: translateY(-5px) rotate(6deg); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .rolling-soda-stage { display: none !important; }
   .border-nachos { animation: none !important; }
   .dish-plate-svg { animation: none !important; }
 }
