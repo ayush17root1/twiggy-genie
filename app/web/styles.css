@@ -1173,29 +1173,27 @@ h2 { font-size: 1.18rem; }
 }
 .rolling-soda-runner {
   position: absolute;
-  bottom: 14vh;
-  left: -140px;
+  left: -160px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  opacity: 0;
   will-change: transform, opacity;
-  animation: sodaSweepAcross 4.6s cubic-bezier(0.28, 0.18, 0.32, 1) forwards;
+  animation: sodaSweepAcross 4.2s cubic-bezier(0.28, 0.18, 0.32, 1) forwards;
 }
-.rolling-soda-runner.lane-top {
-  bottom: auto;
-  top: 12vh;
-  animation: sodaSweepAcrossTop 5.1s cubic-bezier(0.28, 0.18, 0.32, 1) 0.55s forwards;
+.rolling-soda-runner.is-reverse {
+  left: auto;
+  right: -160px;
+  animation-name: sodaSweepAcrossReverse;
 }
-.rolling-soda-can {
-  width: 68px;
-  height: 92px;
-  filter: drop-shadow(0 12px 24px rgba(232, 40, 74, 0.45));
+.rolling-soda-can-img {
+  display: block;
+  object-fit: contain;
+  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.5)) drop-shadow(0 0 12px rgba(232, 38, 70, 0.25));
   animation: sodaCanRoll 0.9s linear infinite;
 }
-.rolling-soda-runner.lane-top .rolling-soda-can {
-  width: 54px;
-  height: 74px;
-  animation: sodaCanRollReverse 0.85s linear infinite;
+.rolling-soda-runner.is-reverse .rolling-soda-can-img {
+  animation-name: sodaCanRollReverse;
 }
 .fizz-trail {
   display: flex;
@@ -1214,20 +1212,20 @@ h2 { font-size: 1.18rem; }
 .fizz-dot:nth-child(4) { width: 8px; height: 8px; animation-delay: 0.5s; }
 @keyframes sodaSweepAcross {
   0% { transform: translateX(0) translateY(0); opacity: 0; }
-  6% { opacity: 1; }
+  7% { opacity: var(--can-opacity, 0.95); }
   25% { transform: translateX(28vw) translateY(-18px); }
-  50% { transform: translateX(55vw) translateY(6px); }
+  50% { transform: translateX(55vw) translateY(8px); }
   75% { transform: translateX(85vw) translateY(-14px); }
-  93% { opacity: 1; }
-  100% { transform: translateX(calc(100vw + 240px)) translateY(0); opacity: 0; }
+  92% { opacity: var(--can-opacity, 0.95); }
+  100% { transform: translateX(calc(100vw + 260px)) translateY(0); opacity: 0; }
 }
-@keyframes sodaSweepAcrossTop {
-  0% { transform: translateX(calc(100vw + 220px)) translateY(0); opacity: 0; }
-  8% { opacity: 0.92; }
-  35% { transform: translateX(68vw) translateY(14px); }
-  65% { transform: translateX(35vw) translateY(-10px); }
-  92% { opacity: 0.9; }
-  100% { transform: translateX(-220px) translateY(0); opacity: 0; }
+@keyframes sodaSweepAcrossReverse {
+  0% { transform: translateX(0) translateY(0); opacity: 0; }
+  7% { opacity: var(--can-opacity, 0.92); }
+  30% { transform: translateX(-32vw) translateY(16px); }
+  62% { transform: translateX(-66vw) translateY(-12px); }
+  92% { opacity: var(--can-opacity, 0.9); }
+  100% { transform: translateX(calc(-100vw - 260px)) translateY(0); opacity: 0; }
 }
 @keyframes sodaCanRoll {
   from { transform: rotate(0deg); }

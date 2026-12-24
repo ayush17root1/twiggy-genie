@@ -204,72 +204,163 @@
     }
   }
 
-  function launchRollingSoda() {
+  let sodaAudioCtx = null;
+  let sodaFizzPending = false;
+
+  function playSodaFizzSound(force = false) {
+    if (!force) {
+      try {
+        if (localStorage.getItem("twiggy_chef_sound") === "off") return true;
+      } catch (_e) {
+        // ignore storage errors
+      }
+    }
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return true;
+    try {
+      if (!sodaAudioCtx) sodaAudioCtx = new AudioCtx();
+      const ctx = sodaAudioCtx;
+      if (ctx.state === "suspended") {
+        ctx.resume().catch(() => {});
+        if (ctx.state === "suspended") return false;
+      }
+      const now = ctx.currentTime;
+
+      // 1. Crisp metallic pull-tab crack
+      const clickBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.045), ctx.sampleRate);
+      const cData = clickBuf.getChannelData(0);
+      for (let i = 0; i < cData.length; i++) {
+        cData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.008));
+      }
+      const clickSrc = ctx.createBufferSource();
+      clickSrc.buffer = clickBuf;
+      const clickFilter = ctx.createBiquadFilter();
+      clickFilter.type = "highpass";
+      clickFilter.frequency.setValueAtTime(1600, now);
+      const clickGain = ctx.createGain();
+      clickGain.gain.setValueAtTime(0.45, now);
+      clickSrc.connect(clickFilter).connect(clickGain).connect(ctx.destination);
+      clickSrc.start(now);
+
+      // 2. Pressurized carbonation "PSSSSSHHHHT" release
+      const hissDur = 1.45;
+      const hissBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * hissDur), ctx.sampleRate);
+      const hData = hissBuf.getChannelData(0);
+      for (let i = 0; i < hData.length; i++) {
+        const t = i / hData.length;
+        const env = Math.min(1, t / 0.06) * Math.pow(1 - t, 1.55);
+        hData[i] = (Math.random() * 2 - 1) * env;
+      }
+      const hissSrc = ctx.createBufferSource();
+      hissSrc.buffer = hissBuf;
+      const hissFilter = ctx.createBiquadFilter();
+      hissFilter.type = "bandpass";
+      hissFilter.Q.setValueAtTime(1.1, now + 0.03);
+      hissFilter.frequency.setValueAtTime(4200, now + 0.03);
+      hissFilter.frequency.exponentialRampToValueAtTime(1650, now + hissDur);
+      const hissGain = ctx.createGain();
+      hissGain.gain.setValueAtTime(0.24, now + 0.03);
+      hissSrc.connect(hissFilter).connect(hissGain).connect(ctx.destination);
+      hissSrc.start(now + 0.03);
+
+      // 3. Sparkling effervescent micro-bubble crackle
+      const fizzDur = 2.6;
+      const fizzBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * fizzDur), ctx.sampleRate);
+      const fData = fizzBuf.getChannelData(0);
+      for (let p = 0; p < 120; p++) {
+        const pos = Math.floor(Math.random() * (fData.length - 60));
+        const amp = (0.15 + Math.random() * 0.45) * (1 - pos / fData.length);
+        for (let k = 0; k < 50; k++) {
+          fData[pos + k] += (Math.random() * 2 - 1) * amp * Math.exp(-k / 14);
+        }
+      }
+      const fizzSrc = ctx.createBufferSource();
+      fizzSrc.buffer = fizzBuf;
+      const fizzFilter = ctx.createBiquadFilter();
+      fizzFilter.type = "highpass";
+      fizzFilter.frequency.setValueAtTime(2800, now + 0.08);
+      const fizzGain = ctx.createGain();
+      fizzGain.gain.setValueAtTime(0.18, now + 0.08);
+      fizzSrc.connect(fizzFilter).connect(fizzGain).connect(ctx.destination);
+      fizzSrc.start(now + 0.08);
+      return true;
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  function armAutoplayFizzFallback() {
+    if (sodaFizzPending) return;
+    sodaFizzPending = true;
+    const unlock = () => {
+      if (!sodaFizzPending) return;
+      if (playSodaFizzSound(false)) {
+        sodaFizzPending = false;
+        window.removeEventListener("pointerdown", unlock);
+        window.removeEventListener("keydown", unlock);
+      }
+    };
+    window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("keydown", unlock, { passive: true });
+  }
+
+  function launchRollingSoda(fromUserGesture = false) {
     const stage = el("rolling-soda-stage");
     if (!stage) return;
     if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     clear(stage);
 
-    const SVG_NS = "http://www.w3.org/2000/svg";
-    const mkSvg = (tag, attrs = {}, parent = null) => {
-      const n = document.createElementNS(SVG_NS, tag);
-      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
-      if (parent) parent.appendChild(n);
-      return n;
-    };
+    const played = playSodaFizzSound(fromUserGesture);
+    if (!played && !fromUserGesture) armAutoplayFizzFallback();
 
-    const makeCanSvg = (labelTop, labelMain) => {
-      const svg = mkSvg("svg", { viewBox: "0 0 80 112", class: "rolling-soda-can" });
-      const defs = mkSvg("defs", {}, svg);
-      const grad = mkSvg("linearGradient", { id: `sodaChrome_${labelMain}`, x1: "0%", y1: "0%", x2: "100%", y2: "0%" }, defs);
-      mkSvg("stop", { offset: "0%", "stop-color": "#A7B0BA" }, grad);
-      mkSvg("stop", { offset: "28%", "stop-color": "#F5F7FA" }, grad);
-      mkSvg("stop", { offset: "62%", "stop-color": "#C9D0D8" }, grad);
-      mkSvg("stop", { offset: "100%", "stop-color": "#7B848E" }, grad);
+    const CAN_COUNT = 20;
+    let maxEndMs = 0;
+    for (let i = 0; i < CAN_COUNT; i++) {
+      const reverse = i % 2 === 1;
+      const topPct = 6 + ((i * 37) % 82);
+      const sizeW = 42 + (i % 5) * 9;
+      const sizeH = Math.round(sizeW * 1.91);
+      const delaySec = Number((i * 0.16 + (i % 3) * 0.08).toFixed(2));
+      const durSec = Number((3.6 + (i % 4) * 0.55).toFixed(2));
+      const spinSec = Number((0.68 + (i % 4) * 0.14).toFixed(2));
+      const opacity = Number((0.82 + (i % 3) * 0.09).toFixed(2));
 
-      // Metallic silver can body
-      mkSvg("rect", { x: 14, y: 16, width: 52, height: 80, rx: 10, fill: `url(#sodaChrome_${labelMain})`, stroke: "#181520", "stroke-width": 2.6 }, svg);
-      // Top & bottom aluminum rims
-      mkSvg("ellipse", { cx: 40, cy: 17, rx: 24, ry: 5.5, fill: "#E7ECF2", stroke: "#181520", "stroke-width": 2.2 }, svg);
-      mkSvg("ellipse", { cx: 40, cy: 17, rx: 13, ry: 2.8, fill: "#9AA3AE" }, svg);
-      mkSvg("rect", { x: 35, y: 13.5, width: 10, height: 4, rx: 1.5, fill: "#D4DCE6", stroke: "#181520", "stroke-width": 1.3 }, svg);
-      mkSvg("ellipse", { cx: 40, cy: 95, rx: 22, ry: 4.5, fill: "#8C95A0", stroke: "#181520", "stroke-width": 2 }, svg);
-      // Ruby-red crisp zero-sugar diagonal wave
-      mkSvg("path", { d: "M15 44 Q40 28 65 44 V78 Q40 64 15 78 Z", fill: "#E82646" }, svg);
-      mkSvg("path", { d: "M15 42 Q40 26 65 42", fill: "none", stroke: "#FFBE3B", "stroke-width": 2.4 }, svg);
-      // Condensation droplets
-      mkSvg("circle", { cx: 23, cy: 29, r: 2, fill: "#fff", opacity: 0.8 }, svg);
-      mkSvg("circle", { cx: 57, cy: 84, r: 2.2, fill: "#fff", opacity: 0.72 }, svg);
-      mkSvg("circle", { cx: 54, cy: 27, r: 1.4, fill: "#fff", opacity: 0.82 }, svg);
-      // Original crisp zero-sugar branding (no trademarked logos)
-      const t1 = mkSvg("text", { x: 40, y: 50, "text-anchor": "middle", fill: "#FFFFFF", "font-size": "9.5", "font-weight": "800", "letter-spacing": "1.6", "font-family": "Plus Jakarta Sans, sans-serif" }, svg);
-      t1.textContent = labelTop;
-      const t2 = mkSvg("text", { x: 40, y: 66, "text-anchor": "middle", fill: "#FFFFFF", "font-size": "13.5", "font-weight": "800", "font-family": "Fraunces, Georgia, serif" }, svg);
-      t2.textContent = labelMain;
-      return svg;
-    };
+      const runner = mk("div", `rolling-soda-runner${reverse ? " is-reverse" : ""}`);
+      runner.style.top = `${topPct}vh`;
+      runner.style.bottom = "auto";
+      runner.style.animationDuration = `${durSec}s`;
+      runner.style.animationDelay = `${delaySec}s`;
+      runner.style.setProperty("--can-opacity", String(opacity));
 
-    const addRunner = (laneClass, topLabel, mainLabel, trailFirst) => {
-      const runner = mk("div", `rolling-soda-runner${laneClass ? ` ${laneClass}` : ""}`);
       const trail = mk("div", "fizz-trail");
-      for (let i = 0; i < 4; i++) trail.appendChild(mk("span", "fizz-dot"));
-      const can = makeCanSvg(topLabel, mainLabel);
-      if (trailFirst) {
+      for (let b = 0; b < 4; b++) trail.appendChild(mk("span", "fizz-dot"));
+
+      const img = document.createElement("img");
+      img.src = "/static/photos/diet_fizz_can.png";
+      img.alt = "";
+      img.className = "rolling-soda-can-img";
+      img.loading = "eager";
+      img.decoding = "async";
+      img.style.width = `${sizeW}px`;
+      img.style.height = `${sizeH}px`;
+      img.style.animationDuration = `${spinSec}s`;
+
+      if (reverse) {
+        runner.appendChild(img);
         runner.appendChild(trail);
-        runner.appendChild(can);
       } else {
-        runner.appendChild(can);
         runner.appendChild(trail);
+        runner.appendChild(img);
       }
       stage.appendChild(runner);
-    };
 
-    addRunner("", "DIET", "FIZZ", true);
-    addRunner("lane-top", "ZERO", "COLA", false);
+      const endMs = Math.ceil((delaySec + durSec) * 1000) + 400;
+      if (endMs > maxEndMs) maxEndMs = endMs;
+    }
 
     setTimeout(() => {
       clear(stage);
-    }, 6200);
+    }, maxEndMs);
   }
 
   function showQuoteAt(index, fade = false) {
@@ -2154,8 +2245,8 @@
   const logoSlotEl = el("brand-chef-logo");
   if (logoSlotEl) {
     logoSlotEl.style.cursor = "pointer";
-    logoSlotEl.title = "Replay fizz!";
-    logoSlotEl.addEventListener("click", () => launchRollingSoda());
+    logoSlotEl.title = "Replay 20-can fizz!";
+    logoSlotEl.addEventListener("click", () => launchRollingSoda(true));
   }
   renderBorderPizzas();
   launchRollingSoda();
