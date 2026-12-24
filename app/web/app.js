@@ -2010,6 +2010,46 @@
     const voiceStatus = el("voice-status");
 
     state.voice = window.TwiggyVoice.create({
+      fallbackTranscribe: async ({ audioBase64, mimeType, lang }) => {
+        if (!state.profile && !state.evalToken) {
+          throw new Error("Start Quick Try or log in first to use voice input.");
+        }
+        const resp = await fetch("/api/voice/transcribe", {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          credentials: "same-origin",
+          body: JSON.stringify({
+            audio_base64: audioBase64,
+            mime_type: mimeType,
+            lang,
+          }),
+        });
+        let data = {};
+        try {
+          data = await resp.json();
+        } catch (_e) {
+          data = {};
+        }
+        if (!resp.ok) {
+          if (resp.status === 401 || resp.status === 403) {
+            throw new Error("Session expired — log in or start Quick Try to use voice.");
+          }
+          if (resp.status === 429) {
+            throw new Error("Voice transcription is busy right now — wait a moment or type below.");
+          }
+          if (resp.status === 413) {
+            throw new Error("Recording was too long — keep it under 20 seconds.");
+          }
+          if (resp.status === 503) {
+            throw new Error("Server voice transcription isn't configured — type below.");
+          }
+          throw new Error(
+            (data && typeof data.detail === "string" && data.detail.replace(/^[A-Z_]+:\s*/, "")) ||
+              "Could not transcribe audio — try again or type below."
+          );
+        }
+        return data;
+      },
       onInterim: (text) => {
         if (text) el("chat-input").value = text;
       },
@@ -2021,10 +2061,12 @@
       onStateChange: (vs) => {
         if (micBtn) {
           micBtn.classList.toggle("is-listening", vs.listening);
-          micBtn.textContent = vs.listening ? "Stop" : "Mic";
+          micBtn.textContent = vs.transcribing ? "..." : vs.listening ? "Stop" : "Mic";
           micBtn.setAttribute("aria-pressed", String(vs.listening));
-          micBtn.disabled = !vs.sttSupported;
+          micBtn.disabled = !vs.sttSupported || Boolean(vs.transcribing);
           if (!vs.sttSupported) micBtn.title = "Voice input not supported in this browser — type instead";
+          else if (vs.transcribing) micBtn.title = "Transcribing your recording…";
+          else micBtn.title = vs.listening ? "Stop and send voice order" : "Speak your order (en-IN / hi-IN)";
         }
         if (langBtn) langBtn.textContent = vs.lang;
         if (replyBtn) {
@@ -2036,8 +2078,10 @@
         if (stopBtn) stopBtn.classList.toggle("hidden", !vs.speaking);
         if (voiceStatus) {
           if (vs.error) voiceStatus.textContent = vs.error;
-          else if (vs.listening) voiceStatus.textContent = `Listening (${vs.lang})… speak your order`;
-          else if (vs.speaking) voiceStatus.textContent = "Chef Genie is speaking…";
+          else if (vs.transcribing) voiceStatus.textContent = vs.notice || "Transcribing your order…";
+          else if (vs.listening) {
+            voiceStatus.textContent = vs.notice || `Listening (${vs.lang})… speak your order`;
+          } else if (vs.speaking) voiceStatus.textContent = "Chef Genie is speaking…";
           else if (!vs.sttSupported) voiceStatus.textContent = "Voice input unavailable in this browser — type anytime.";
           else if (vs.notice) voiceStatus.textContent = vs.notice;
           else if (vs.error === null) voiceStatus.textContent = "";
@@ -2067,7 +2111,8 @@
     if (stopBtn) stopBtn.addEventListener("click", () => state.voice.stopSpeaking());
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") {
-        state.voice.stopListening();
+        if (typeof state.voice.cancelListening === "function") state.voice.cancelListening();
+        else state.voice.stopListening();
         state.voice.stopSpeaking();
       }
     });
