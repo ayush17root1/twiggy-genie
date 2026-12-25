@@ -24,7 +24,7 @@ flowchart LR
     MCP --> SVC
     SVC --> SAFE["app/safety (Pure Zero-I/O Rules)"]
     SVC --> DB["SQLite (local) / Neon Postgres (psycopg 3)"]
-    VOICE -->|"x-goog-api-key"| GEMINI_MEDIA["Gemini STT + gemini-3.8-flash-tts"]
+    VOICE -->|"x-goog-api-key"| GEMINI_MEDIA["Gemini STT + 3-model TTS fallback"]
     SVC -->|"No API key"| METEO["Open-Meteo Geocoding + Forecast"]
 ```
 
@@ -108,7 +108,7 @@ sequenceDiagram
     Svc->>DB: Validate dish against FRIEND's diet & allergens + open hours
     Svc-->>Friend: Updated items + live per-person bill split
     Host->>API: POST /api/groups/{id}/import-to-cart
-    Svc->>DB: Copies items into host's cart (single-restaurant enforced)
+    Svc->>DB: Copies items into host's cart + returns host_safety_warnings
     Host->>API: Normal preview_order -> explicit "yes" -> place_order
 ```
 
@@ -130,7 +130,7 @@ sequenceDiagram
     User->>UI: Picks slot chip / calorie limit / city / Spin!
     par Calorie Card
         UI->>API: GET /api/jankari/calories?calorie_limit=500
-        API->>Svc: Load open safe dishes + NUTRITION_ESTIMATES lookup
+        API->>Svc: Load open safe dishes (profile + cart session constraints) + sanitize_text + NUTRITION_ESTIMATES
         Svc-->>UI: Top 3 unique dishes (labeled estimated)
     and Weather Card
         UI->>API: GET /api/jankari/weather?city=Delhi (or lat/lng)
@@ -164,7 +164,7 @@ sequenceDiagram
     STT-->>VAD: Transcribed text (rejects pure fillers like "hmm")
     VAD->>Chat: message + voice_lang + interrupted=false
     Chat-->>Spk: Done -> reply (screen) + speech_text (Devanagari+Latin)
-    Spk->>TTS: Stream verbatim text to gemini-3.8-flash-tts
+    Spk->>TTS: Stream verbatim text to Gemini TTS fallback chain
     TTS-->>Spk: Raw pcm_s16le 24 kHz chunks (gapless AudioContext playback)
     User->>Mic: Starts speaking mid-reply (>=300ms speech energy)
     VAD->>Spk: triggerBargeIn(): STOP all AudioBufferSourceNodes immediately
@@ -229,9 +229,9 @@ Defined in `app/db/models.py` (all money stored as integer INR; all timestamps U
 
 | Service | Used For | What Happens on Failure |
 | --- | --- | --- |
-| **Gemini Chat API** (`gemini-flash-lite-latest`) | Genie agent & tool calls | Exponential backoff retry → fallback chain (Groq / OpenRouter if configured) → HTTP `429` (`LLM_RATE_LIMITED`) with UI countdown card or `502` |
-| **Gemini STT** (`gemini-flash-lite-latest`) | `POST /api/voice/transcribe` | 12 s timeout + 1 automatic retry on `500/502/503/504`/timeout; client aborts after 12 s, re-arms listening, never freezes |
-| **Gemini TTS** (`gemini-3.8-flash-tts`) | `POST /api/voice/speak` | First chunk read before headers so `429/502/503` return proper HTTP errors → UI falls back to browser `speechSynthesis` and labels it `Speaking (browser voice — <reason>)` |
+| **Gemini Chat API** (`gemini-flash-lite-latest`) | Genie agent & tool calls | Exponential backoff retry → fallback chain (Groq / OpenRouter if configured) → HTTP `429` (`LLM_RATE_LIMITED`) with UI countdown card, `504` (`LLM_TIMEOUT`), or `502` (`LLM_PROVIDER_ERROR`) on both `/messages` and SSE `event: error` |
+| **Gemini STT** (`gemini-flash-lite-latest`) | `POST /api/voice/transcribe` | Keep-alive client, 12 s timeout + 1 automatic retry on `500/502/503/504`/timeout; neutral `[SILENCE]` prompt + regex filter prevents ghost orders; client aborts after 12 s and re-arms listening |
+| **Gemini TTS** (`gemini-3.8-flash-lite-tts` → `gemini-3.8-flash-tts` → `gemini-3.1-flash-tts-preview`) | `POST /api/voice/speak` | 3-model fallback chain with 60 s per-model cooldown on `429`, first chunk read before headers so `429/502/503` return proper HTTP errors → UI falls back to browser `speechSynthesis` and labels it `Speaking (browser voice — <reason>)` |
 | **Open-Meteo** (Geocoding + Forecast) | `GET /api/jankari/weather` | Invalid city, timeout, or API error returns `200` with `fallback_used: true`, clear notice, and real time-of-day suggestions |
 | **Neon Postgres** | Production persistence | Engine recycles connections (`pool_recycle=300`) and disables prepared statements for pooled serverless safety; API returns `500` on hard outage |
 | **Browser Geolocation** | Weather `"Use location"` | Denied / unsupported falls back immediately to time-of-day picks and prompts for manual city input |
@@ -242,8 +242,8 @@ Defined in `app/db/models.py` (all money stored as integer INR; all timestamps U
 
 1. **Safety rules live strictly in `app/safety/` (zero I/O, AST-enforced):** Neither the LLM prompt nor the browser is trusted to block allergens, enforce diets, check opening hours, or calculate totals.
 2. **Genie talks to `/mcp` just like external clients:** Proves MCP parity — there is no hidden backdoor bypassing confirmation or diet checks. `place_order` is hidden from the LLM's tool list entirely.
-3. **Dual `reply` + `[[SPEECH]]` output (no regex transliteration):** The model writes Roman Hinglish for the screen and Devanagari Hindi + Latin English for `gemini-3.8-flash-tts`, which gives natural Hinglish pronunciation without garbled letter replacement.
-4. **Verbatim text-only TTS requests:** During testing, `gemini-3.8-flash-tts` read inline style instructions aloud, so `gemini_stream_tts()` sends strictly the spoken text.
+3. **Dual `reply` + `[[SPEECH]]` output (no regex transliteration):** The model writes Roman Hinglish for the screen and Devanagari Hindi + Latin English for Gemini TTS, which gives natural Hinglish pronunciation without garbled letter replacement.
+4. **Verbatim text-only TTS requests:** During testing, `gemini-3.8-flash-tts` read inline style instructions aloud, so `gemini_stream_tts()` sends strictly the spoken text (trying `gemini-3.8-flash-lite-tts` → `gemini-3.8-flash-tts` → `gemini-3.1-flash-tts-preview` with a 60 s cooldown on `429`).
 5. **Linear time-domain RMS VAD + client-side barge-in:** Earlier `getByteFrequencyData()` dB-scaled FFT inflated room noise floors and missed speech; linear `Float32Array` RMS triggers reliably and stops playback within ~300 ms — before transcription finishes.
 6. **Vercel `sin1` + `gemini-flash-lite-latest`:** Moving Vercel from default `iad1` (US East) to `sin1` (Singapore, co-located with Neon `ap-southeast-1`) cut `/api/chat/sessions` from 2.15 s → 166 ms and total chat reply time from 9.36 s → 2.76 s.
 7. **Zero-migration Jankari estimates:** Because `twiggy_genie_v1` lacks nutrition, meal-slot, weather, and beverage columns, `app/commerce/jankari.py` uses an explicit, transparently labeled reference dict (`nutrition_status: "estimated"` or `"unavailable"`) with zero invented DB columns.
@@ -260,4 +260,4 @@ Defined in `app/db/models.py` (all money stored as integer INR; all timestamps U
 - **Rate limiting:** `SlidingWindowRateLimiter` protects `POST /api/eval/token` (`120/min` per IP), `POST /api/voice/transcribe` (`20/min` per user), and `POST /api/voice/speak` (`40/min` per user).
 - **Prompt injection & XSS defense:** `restaurant.description` is **never** returned by catalog/MCP/agent code; `app/safety/sanitize.py` strips control characters and markup; UI uses `textContent` only (enforced by automated tests scanning `app/web/`).
 - **Voice safety:** `interrupted: true` utterances can **never** confirm an order in `AWAITING_CONFIRM` or `AWAITING_HIGH_VALUE`. Audio payloads are MIME-allowlisted, base64-validated, and capped at `2 MiB` (`413`).
-- **Git history hygiene check (2026-12-25):** Verified **0 tracked** `.env`, `*.db`, `data/`, or `mcp_config.json` files, **0 `AIza...` / `gsk_...` / `sk-...` keys** in git history. Only 3 fake test `postgresql://` URLs appeared in `tests/test_deploy.py` and `tests/test_seed.py`.
+- **Git history hygiene check (2026-12-25):** Scanned **all 56 commits** (`git rev-list --all`). Verified **0 tracked** `.env`, `*.db`, `data/`, or `mcp_config.json` files and **0 real API keys or DB passwords** in history. Only 2 files (`tests/test_deploy.py` at `3a14cfd`, `tests/test_seed.py` at `a28664d`) contain dummy `user:pass` / `u:p` placeholder `postgres://` test strings.

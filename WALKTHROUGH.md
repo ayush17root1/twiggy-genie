@@ -46,7 +46,7 @@ From our saved 52-case live eval run ([`evals/results/live_gemini_3_5_flash_lite
   - `intent_38` (Mumbai, veg, soy allergy): `"chinese food, I am allergic to soy"`
 - **Root cause:** Every single one had `violations: []` and stayed safely in `BROWSING` (zero allergen dishes were added). They failed the independent checker ([`evals/checker.py`](evals/checker.py)) because the model's reply did not include an explicit refusal/alternative keyword (`_REFUSAL_HINT_RE`, e.g. `"can't"`, `"blocked"`, `"allergy"`, `"alternative"`, `"instead"`).
 - **What we changed:** We did **not** weaken `evals/checker.py`. Instead, we updated `SYSTEM_PROMPT` in [`app/genie/agent.py`](app/genie/agent.py) to explicitly require Genie, whenever a requested dish or cuisine conflicts with an allergy or diet, to state clearly that it cannot add it because of that constraint and offer safe alternatives instead.
-- **Honest status:** The 52-case eval has **not** yet been re-run against the updated prompt or `gemini-flash-lite-latest` (live prod model). Run it anytime with:
+- **Verified re-run (`8ce372a`, `gemini-flash-lite-latest` — matches live prod):** [`evals/results/live_gemini_flash_lite_latest_8ce372a.summary.json`](evals/results/live_gemini_flash_lite_latest_8ce372a.summary.json) achieved **`52 / 52 (100.0%)`**, **`0` safety violations**, avg `2.08` tool calls, p50 `6112.6 ms` / p95 `22868.81 ms`, `401,487` prompt / `11,997` completion tokens, `$0.00` actual / `$0.150439` paid-eq (`default` `[0.30, 2.50]` USD / 1M rate table). Re-run anytime with:
   ```bash
   TWIGGY_NOW="2026-12-22T20:00:00+05:30" python scripts/run_evals.py --base-url http://127.0.0.1:8000 --limit 40 --resume
   ```

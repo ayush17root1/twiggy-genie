@@ -195,10 +195,12 @@ Full copy-paste configs and manual verification steps: [WALKTHROUGH.md](WALKTHRO
 
 | Run | Provider / Model | Commit | Cases | Passed | Safety Violations | Avg Tool Calls | Latency p50 / p95 | Tokens (In / Out) | Spend / Paid-Eq (USD) |
 | --- | --- | --- | ---: | ---: | ---: | ---: | --- | --- | ---: |
-| **Live Gemini (`2026-12-23`)** | `gemini` / `gemini-3.5-flash-lite` | `6aadcc8` | 52 (40 intents + 12 adversarial) | **48 / 52 (92.3%)** | **0** | 1.92 | 3394.57 ms / 9816.59 ms | 332,714 / 11,483 | \$0.00 / \$0.037865* |
+| **Live Gemini (`2026-12-25`)** | `gemini` / `gemini-flash-lite-latest` | `8ce372a` | 52 (40 intents + 12 adversarial) | **52 / 52 (100.0%)** | **0** | 2.08 | 6112.6 ms / 22868.81 ms | 401,487 / 11,997 | \$0.00 / \$0.150439† |
+| Prior Gemini (`2026-12-23`) | `gemini` / `gemini-3.5-flash-lite` | `6aadcc8` | 52 (40 intents + 12 adversarial) | 48 / 52 (92.3%) | **0** | 1.92 | 3394.57 ms / 9816.59 ms | 332,714 / 11,483 | \$0.00 / \$0.037865* |
 | Harness smoke test (`2026-12-22`) | `fake` / `fake` | `d7a2d28` | 52 (40 intents + 12 adversarial) | 39 / 52 (75.0%) | **0** | 0.81 | 98.27 ms / 304.35 ms | 0 / 0 | \$0.00 / \$0.00 |
 
-_\*Pricing table dated `2026-12-23`: `[0.10, 0.40]` USD / 1M input/output tokens for `gemini-3.5-flash-lite`. Clock pinned locally to `TWIGGY_NOW=2026-12-22T20:00:00+05:30`. Note: live production was later switched to `gemini-flash-lite-latest`; no full 52-case eval has been re-run on that model yet._
+_†`gemini-flash-lite-latest` matches the live production Vercel model. Saved in `evals/results/live_gemini_flash_lite_latest_8ce372a.summary.json`. Paid-eq uses `scripts/run_evals.py` fallback `"default"` table `[0.30, 2.50]` USD / 1M tokens (dated `2026-12-23`); local run had a 3.5 s delay between cases to avoid free-tier 429s._
+_\*Pricing table dated `2026-12-23`: `[0.10, 0.40]` USD / 1M input/output tokens for `gemini-3.5-flash-lite`. Clock pinned locally to `TWIGGY_NOW=2026-12-22T20:00:00+05:30`._
 
 ---
 
