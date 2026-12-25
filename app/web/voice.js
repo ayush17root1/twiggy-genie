@@ -15,7 +15,7 @@
   const MAX_RECORD_MS = 16000;
   const BARGE_IN_HOLD_MS = 300;
   const LISTEN_ONSET_MS = 120;
-  const END_SILENCE_MS = 650;
+  const END_SILENCE_MS = 550;
   const IDLE_REARM_MS = 10000;
   const STT_TIMEOUT_MS = 12000;
   const VAD_INTERVAL_MS = 30;
@@ -165,6 +165,8 @@
     let utteranceFromInterrupt = false;
     let captureStartTime = 0;
     let activeRecorder = null;
+    let activeSpeechRec = null;
+    let preferServerStt = false;
     let recorderCancelled = false;
     let recorderStarting = false;
     let lastNotice = null;
@@ -471,7 +473,23 @@
       }
     }
 
+    function stopSpeechRecOnly() {
+      const sr = activeSpeechRec;
+      if (sr) {
+        activeSpeechRec = null;
+        sr.onresult = null;
+        sr.onerror = null;
+        sr.onend = null;
+        try {
+          sr.abort();
+        } catch (_e) {
+          /* ignore */
+        }
+      }
+    }
+
     function stopRecorderOnly(cancelOnly = false) {
+      stopSpeechRecOnly();
       const rec = activeRecorder;
       recorderCancelled = Boolean(cancelOnly);
       if (rec) {
@@ -547,8 +565,105 @@
       });
     }
 
+    function startFastBrowserStt({ fromInterrupt = false } = {}) {
+      if (!SpeechRec || !callActive || preferServerStt) return false;
+      stopSpeechRecOnly();
+      let sr;
+      try {
+        sr = new SpeechRec();
+      } catch (_e) {
+        preferServerStt = true;
+        return false;
+      }
+      const activeLang = lang;
+      const myTurnGen = activeTurnGen;
+      const startedFromInterrupt = Boolean(fromInterrupt);
+      sr.lang = activeLang === "en-IN" ? "en-IN" : "hi-IN";
+      sr.continuous = false;
+      sr.interimResults = true;
+      sr.maxAlternatives = 1;
+
+      let finalText = "";
+      let interimText = "";
+      let failedToServer = false;
+
+      activeSpeechRec = sr;
+      listening = true;
+      callState = "listening";
+      utteranceFromInterrupt = startedFromInterrupt;
+      speechDetected = startedFromInterrupt;
+
+      sr.onresult = (event) => {
+        if (activeSpeechRec !== sr) return;
+        let interim = "";
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          const piece = event.results[i][0] ? event.results[i][0].transcript : "";
+          if (event.results[i].isFinal) finalText += piece;
+          else interim += piece;
+        }
+        interimText = interim.trim();
+        const combined = (finalText + " " + interim).trim();
+        if (combined) {
+          speechDetected = true;
+          emitState({ error: null, notice: `Hearing: "${combined}"` });
+        }
+      };
+
+      sr.onerror = (event) => {
+        if (activeSpeechRec !== sr) return;
+        const code = event && event.error ? String(event.error) : "";
+        if (code === "network" || code === "service-not-allowed") {
+          failedToServer = true;
+          preferServerStt = true;
+          stopSpeechRecOnly();
+          startCaptureLoop({ fromInterrupt: startedFromInterrupt });
+          return;
+        }
+        if (code === "no-speech" || code === "aborted") return;
+        listening = false;
+        emitState({ error: `Voice input issue (${code}) — still listening.` });
+      };
+
+      sr.onend = () => {
+        if (activeSpeechRec !== sr) return;
+        activeSpeechRec = null;
+        listening = false;
+        if (failedToServer || !callActive || myTurnGen !== activeTurnGen) return;
+        const spoken = (finalText || interimText).trim();
+        if (!spoken || isFillerOrNoise(spoken)) {
+          if (callActive && !speaking && !transcribing) startCaptureLoop({ fromInterrupt: false });
+          return;
+        }
+        emitState({ error: null, notice: `Heard: "${spoken}"` });
+        onFinal(spoken, {
+          interrupted: startedFromInterrupt,
+          turnGen: myTurnGen,
+          voiceLang: activeLang,
+        });
+      };
+
+      try {
+        sr.start();
+        emitState({
+          error: null,
+          notice: startedFromInterrupt
+            ? "Listening… (interrupted reply)"
+            : `Listening (${langLabel(activeLang)})…`,
+        });
+        return true;
+      } catch (_e) {
+        activeSpeechRec = null;
+        preferServerStt = true;
+        return false;
+      }
+    }
+
     function startCaptureLoop({ fromInterrupt = false } = {}) {
-      if (!callActive || !micStream || !canUseRecorder) return;
+      if (!callActive || !micStream) return;
+      if (!preferServerStt && SpeechRec) {
+        if (startFastBrowserStt({ fromInterrupt })) return;
+      }
+      if (!canUseRecorder) return;
       if (activeRecorder && activeRecorder.state === "recording") {
         if (fromInterrupt) {
           utteranceFromInterrupt = true;
@@ -747,7 +862,8 @@
           return;
         }
 
-        // Capture / Listening state
+      // Capture / Listening state (browser SpeechRec handles its own end-of-speech!)
+        if (activeSpeechRec) return;
         if (!activeRecorder) return;
         const endThreshold = Math.max(0.014, noiseFloor * 2.4);
         if (!speechDetected) {
@@ -899,6 +1015,14 @@
     }
 
     function sendNow() {
+      if (activeSpeechRec) {
+        try {
+          activeSpeechRec.stop();
+        } catch (_e) {
+          /* ignore */
+        }
+        return;
+      }
       if (!activeRecorder) return;
       speechDetected = true;
       stopRecorderOnly(false);

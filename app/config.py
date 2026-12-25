@@ -89,7 +89,7 @@ class Settings(BaseSettings):
     llm_base_url: str = ""
     gemini_api_key: str = ""
     gemini_model: str = "gemini-flash-lite-latest"
-    gemini_tts_model: str = "gemini-3.8-flash-tts"
+    gemini_tts_model: str = "gemini-3.8-flash-lite-tts"
     gemini_tts_voice: str = "Kore"
     groq_api_key: str = ""
     groq_model: str = "llama-3.3-70b-versatile"

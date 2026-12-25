@@ -192,7 +192,10 @@ async def test_gemini_transcribe_audio_uses_header_key_and_handles_missing_key(
         async def __aexit__(self, *_args):
             return None
 
-        async def post(self, url: str, headers: dict[str, str], json: dict[str, object]):
+        async def aclose(self) -> None:
+            return None
+
+        async def post(self, url: str, headers: dict[str, str], json: dict[str, object], **_kwargs):
             captured["url"] = url
             captured["headers"] = headers
             captured["json"] = json
@@ -259,7 +262,17 @@ async def test_gemini_stream_tts_sends_verbatim_text_only(
         async def __aexit__(self, *_args):
             return None
 
-        def stream(self, _method: str, url: str, headers: dict[str, str], json: dict[str, object]):
+        async def aclose(self) -> None:
+            return None
+
+        def stream(
+            self,
+            _method: str,
+            url: str,
+            headers: dict[str, str],
+            json: dict[str, object],
+            **_kwargs,
+        ):
             captured["url"] = url
             captured["headers"] = headers
             captured["json"] = json
@@ -283,6 +296,84 @@ async def test_gemini_stream_tts_sends_verbatim_text_only(
     sent_text = captured["json"]["contents"][0]["parts"][0]["text"]  # type: ignore[index]
     # Must send verbatim text only — no style prefix that the TTS model could read aloud.
     assert sent_text == spoken
+
+
+@pytest.mark.asyncio
+async def test_gemini_stream_tts_falls_back_on_429_and_cools_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.api.voice import _reset_tts_cooldowns
+
+    _reset_tts_cooldowns()
+    tried_urls: list[str] = []
+    sample_pcm = b"\x11\x22\x33\x44"
+    sse_line = "data: " + json.dumps(
+        {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {
+                                "inlineData": {
+                                    "mimeType": "audio/l16; rate=24000; channels=1",
+                                    "data": base64.b64encode(sample_pcm).decode("ascii"),
+                                }
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+    )
+
+    class FakeStreamResp:
+        def __init__(self, status_code: int) -> None:
+            self.status_code = status_code
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def aiter_lines(self):
+            if self.status_code == 200:
+                yield sse_line
+
+    class FakeAsyncClient:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        async def aclose(self) -> None:
+            return None
+
+        def stream(self, _method: str, url: str, **_kwargs):
+            tried_urls.append(url)
+            if "gemini-3.8-flash-lite-tts" in url:
+                return FakeStreamResp(429)
+            return FakeStreamResp(200)
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeAsyncClient)
+    cfg = Settings(
+        _env_file=None,
+        gemini_api_key="key-fallback-test",
+        gemini_tts_model="gemini-3.8-flash-lite-tts",
+    )
+
+    # First call tries lite-tts (429), falls back immediately to 3.8-flash-tts (200).
+    chunks1 = [c async for c in gemini_stream_tts("hello", "en-IN", cfg, None)]
+    assert chunks1 == [(sample_pcm, 24000)]
+    assert len(tried_urls) == 2
+    assert "gemini-3.8-flash-lite-tts" in tried_urls[0]
+    assert "gemini-3.8-flash-tts" in tried_urls[1]
+
+    # Second call skips cooled-down lite-tts completely (0 wasted calls).
+    tried_urls.clear()
+    chunks2 = [c async for c in gemini_stream_tts("hello again", "en-IN", cfg, None)]
+    assert chunks2 == [(sample_pcm, 24000)]
+    assert len(tried_urls) == 1
+    assert "gemini-3.8-flash-tts" in tried_urls[0]
+    _reset_tts_cooldowns()
 
 
 def test_dual_display_and_speech_helpers() -> None:

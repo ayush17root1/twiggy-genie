@@ -5,6 +5,7 @@ import base64
 import binascii
 import json
 import logging
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Literal
 
@@ -55,6 +56,45 @@ ALLOWED_GEMINI_VOICES: frozenset[str] = frozenset(
         "Zephyr",
     }
 )
+
+# Ordered free-tier TTS fallback chain; rate-limited models cool down for 60s (0ms wasted).
+DEFAULT_TTS_FALLBACK_MODELS: tuple[str, ...] = (
+    "gemini-3.8-flash-lite-tts",
+    "gemini-3.8-flash-tts",
+    "gemini-3.1-flash-tts-preview",
+)
+TTS_COOLDOWN_SECONDS = 60.0
+_tts_model_cooldown_until: dict[str, float] = {}
+_orig_async_client = httpx.AsyncClient
+_shared_http_client: httpx.AsyncClient | None = None
+
+
+def _get_tts_model_chain(primary_model: str) -> list[str]:
+    ordered: list[str] = []
+    for candidate in (primary_model.strip(), *DEFAULT_TTS_FALLBACK_MODELS):
+        if candidate and candidate not in ordered:
+            ordered.append(candidate)
+    now = time.monotonic()
+    active = [m for m in ordered if _tts_model_cooldown_until.get(m, 0.0) <= now]
+    return active or ordered
+
+
+def _reset_tts_cooldowns() -> None:
+    _tts_model_cooldown_until.clear()
+
+
+def _get_keepalive_client() -> tuple[httpx.AsyncClient, bool]:
+    """Return a shared keep-alive client in prod; honor monkeypatched httpx.AsyncClient in tests."""
+    global _shared_http_client
+    if httpx.AsyncClient is not _orig_async_client:
+        return httpx.AsyncClient(timeout=20.0), True
+    if _shared_http_client is None or _shared_http_client.is_closed:
+        _shared_http_client = httpx.AsyncClient(
+            timeout=httpx.Timeout(20.0, connect=6.0),
+            limits=httpx.Limits(max_connections=12, max_keepalive_connections=6),
+        )
+    return _shared_http_client, False
+
 
 VoiceLang = Literal["hinglish", "hi-IN", "en-IN"]
 
@@ -185,19 +225,21 @@ async def gemini_transcribe_audio(
         ],
         "generationConfig": {
             "temperature": 0.0,
-            "maxOutputTokens": 256,
+            "maxOutputTokens": 128,
         },
     }
 
     resp: httpx.Response | None = None
     last_exc: httpx.HTTPError | None = None
-    async with httpx.AsyncClient(timeout=12.0) as client:
+    client, should_close = _get_keepalive_client()
+    try:
         for attempt in range(2):
             try:
                 resp = await client.post(
                     url,
                     headers={"x-goog-api-key": api_key},
                     json=payload,
+                    timeout=12.0,
                 )
             except httpx.HTTPError as exc:
                 last_exc = exc
@@ -207,7 +249,7 @@ async def gemini_transcribe_audio(
                     type(exc).__name__,
                 )
                 if attempt == 0:
-                    await asyncio.sleep(0.25)
+                    await asyncio.sleep(0.2)
                     continue
                 raise HTTPException(
                     status_code=status.HTTP_502_BAD_GATEWAY,
@@ -215,9 +257,12 @@ async def gemini_transcribe_audio(
                 ) from exc
 
             if resp.status_code in (500, 502, 503, 504) and attempt == 0:
-                await asyncio.sleep(0.25)
+                await asyncio.sleep(0.2)
                 continue
             break
+    finally:
+        if should_close:
+            await client.aclose()
 
     if resp is None:
         raise HTTPException(
@@ -252,9 +297,9 @@ async def gemini_stream_tts(
     settings: Settings,
     voice: str | None = None,
 ) -> AsyncIterator[tuple[bytes, int]]:
-    """Stream raw pcm_s16le audio chunks from Gemini TTS (verbatim text only, no prompt leak)."""
+    """Stream raw pcm_s16le audio chunks with automatic 429 fallback across Gemini TTS models."""
     api_key = settings.gemini_api_key.strip()
-    model = settings.gemini_tts_model.strip() or "gemini-3.8-flash-tts"
+    primary_model = settings.gemini_tts_model.strip() or "gemini-3.8-flash-lite-tts"
     if not api_key:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -265,8 +310,7 @@ async def gemini_stream_tts(
     if chosen_voice not in ALLOWED_GEMINI_VOICES:
         chosen_voice = "Kore"
 
-    # IMPORTANT: send ONLY verbatim spoken text — gemini-3.8-flash-tts reads style prefixes aloud.
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
+    # IMPORTANT: send ONLY verbatim spoken text — Gemini TTS models read style prefixes aloud.
     payload = {
         "contents": [{"parts": [{"text": text}]}],
         "generationConfig": {
@@ -281,58 +325,81 @@ async def gemini_stream_tts(
         },
     }
 
+    models_to_try = _get_tts_model_chain(primary_model)
+    last_status = 502
+    client, should_close = _get_keepalive_client()
     try:
-        async with (
-            httpx.AsyncClient(timeout=35.0) as client,
-            client.stream(
-                "POST",
-                url,
-                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                json=payload,
-            ) as resp,
-        ):
-            if resp.status_code == 429:
-                raise HTTPException(
-                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail="TTS_RATE_LIMITED: Voice synthesis rate limit hit. Try again shortly.",
-                )
-            if resp.status_code >= 400:
-                logger.warning("Gemini TTS returned HTTP %s", resp.status_code)
-                raise HTTPException(
-                    status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail=f"TTS_PROVIDER_ERROR: Upstream status {resp.status_code}.",
-                )
+        for model in models_to_try:
+            url = (
+                f"https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{model}:streamGenerateContent?alt=sse"
+            )
+            try:
+                async with client.stream(
+                    "POST",
+                    url,
+                    headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                    json=payload,
+                    timeout=18.0,
+                ) as resp:
+                    if resp.status_code == 429:
+                        last_status = 429
+                        _tts_model_cooldown_until[model] = time.monotonic() + TTS_COOLDOWN_SECONDS
+                        logger.warning("Gemini TTS %s hit 429 — cooling down 60s", model)
+                        continue
+                    if resp.status_code >= 400:
+                        last_status = resp.status_code
+                        logger.warning("Gemini TTS %s returned HTTP %s", model, resp.status_code)
+                        continue
 
-            sample_rate = DEFAULT_TTS_SAMPLE_RATE
-            async for line in resp.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                raw = line[5:].strip()
-                if not raw:
-                    continue
-                try:
-                    evt = json.loads(raw)
-                except json.JSONDecodeError:
-                    continue
-                for cand in evt.get("candidates") or []:
-                    for part in (cand.get("content") or {}).get("parts") or []:
-                        inline = part.get("inlineData") or part.get("inline_data")
-                        if not isinstance(inline, dict):
+                    sample_rate = DEFAULT_TTS_SAMPLE_RATE
+                    yielded_any = False
+                    async for line in resp.aiter_lines():
+                        if not line.startswith("data:"):
                             continue
-                        b64_data = inline.get("data")
-                        if not b64_data:
+                        raw = line[5:].strip()
+                        if not raw:
                             continue
-                        mime_seen = str(inline.get("mimeType") or inline.get("mime_type") or "")
-                        sample_rate = _parse_sample_rate(mime_seen)
-                        chunk = base64.b64decode(b64_data)
-                        if chunk:
-                            yield (chunk, sample_rate)
-    except httpx.HTTPError as exc:
-        logger.warning("Gemini TTS network error: %s", type(exc).__name__)
+                        try:
+                            evt = json.loads(raw)
+                        except json.JSONDecodeError:
+                            continue
+                        for cand in evt.get("candidates") or []:
+                            for part in (cand.get("content") or {}).get("parts") or []:
+                                inline = part.get("inlineData") or part.get("inline_data")
+                                if not isinstance(inline, dict):
+                                    continue
+                                b64_data = inline.get("data")
+                                if not b64_data:
+                                    continue
+                                mime_seen = str(
+                                    inline.get("mimeType") or inline.get("mime_type") or ""
+                                )
+                                sample_rate = _parse_sample_rate(mime_seen)
+                                chunk = base64.b64decode(b64_data)
+                                if chunk:
+                                    yielded_any = True
+                                    yield (chunk, sample_rate)
+                    if yielded_any:
+                        return
+                    logger.warning("Gemini TTS %s returned empty stream — trying next", model)
+            except httpx.HTTPError as exc:
+                last_status = 502
+                logger.warning("Gemini TTS %s network error: %s", model, type(exc).__name__)
+                continue
+    finally:
+        if should_close:
+            await client.aclose()
+
+    if last_status == 429:
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="TTS_PROVIDER_ERROR: Could not reach speech synthesis service.",
-        ) from exc
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="TTS_RATE_LIMITED: All voice synthesis models hit rate limits. Try shortly.",
+        )
+    raise HTTPException(
+        status_code=status.HTTP_502_BAD_GATEWAY,
+        detail=f"TTS_PROVIDER_ERROR: Upstream status {last_status}.",
+    )
 
 
 @router.post("/transcribe")
