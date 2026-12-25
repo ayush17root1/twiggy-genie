@@ -15,9 +15,10 @@ from app.commerce.clock import get_now, to_ist
 from app.commerce.eta import estimate_eta_minutes, haversine_km
 from app.commerce.hours import is_restaurant_open
 from app.config import Settings, get_settings
-from app.db.models import Dish, Profile, Restaurant
-from app.safety.allergens import check_allergens
-from app.safety.diet import check_diet, normalize_diet
+from app.db.models import Cart, Dish, Profile, Restaurant
+from app.safety.constraints import compute_effective_constraints, evaluate_dish_safety
+from app.safety.diet import normalize_diet
+from app.safety.sanitize import sanitize_text
 
 logger = logging.getLogger(__name__)
 
@@ -430,13 +431,22 @@ async def _load_safe_open_dishes(
     now_utc = get_now(settings=cfg)
 
     profile: Profile | None = None
+    cart: Cart | None = None
     if user_id:
         profile = await db.get(Profile, user_id)
+        cart_res = await db.execute(select(Cart).where(Cart.user_id == user_id))
+        cart = cart_res.scalar_one_or_none()
 
-    effective_diet = normalize_diet(profile.diet) if profile else "nonveg"
-    if veg_only and effective_diet in ("nonveg", "eggetarian"):
-        effective_diet = "veg"
-    effective_allergens = list(profile.allergens or []) if profile else []
+    request_diet = "veg" if veg_only else None
+    constraints = compute_effective_constraints(
+        profile_diet=normalize_diet(profile.diet) if profile else "nonveg",
+        profile_allergens=list(profile.allergens or []) if profile else (),
+        profile_budget=profile.default_budget if profile else None,
+        session_diet=cart.session_diet if cart else None,
+        session_allergens=list(cart.session_allergens or []) if cart else (),
+        request_diet=request_diet,
+        request_budget=budget,
+    )
 
     stmt = (
         select(Dish, Restaurant)
@@ -453,19 +463,15 @@ async def _load_safe_open_dishes(
             continue
         if budget is not None and dish.price > budget:
             continue
-        if not check_diet(
-            effective_diet,
+        clean_dish_name = sanitize_text(dish.name)
+        safety = evaluate_dish_safety(
+            dish_name=clean_dish_name,
             veg_type=dish.veg_type,
             jain_friendly=dish.jain_friendly,
             allergens=dish.allergens,
-            dish_name=dish.name,
-        ).allowed:
-            continue
-        if not check_allergens(
-            dish.allergens,
-            effective_allergens,
-            dish_name=dish.name,
-        ).allowed:
+            constraints=constraints,
+        )
+        if not safety.allowed:
             continue
 
         eta_min = (
@@ -477,21 +483,21 @@ async def _load_safe_open_dishes(
             if profile
             else dish.prep_minutes + 15
         )
-        nutr = lookup_nutrition_estimate(dish.name)
+        nutr = lookup_nutrition_estimate(clean_dish_name)
         items.append(
             {
                 "dish_id": dish.id,
-                "name": dish.name,
-                "base_name": base_dish_name(dish.name),
+                "name": clean_dish_name,
+                "base_name": base_dish_name(clean_dish_name),
                 "restaurant_id": rest.id,
-                "restaurant_name": rest.name,
-                "city": rest.city,
-                "cuisine": rest.cuisine,
+                "restaurant_name": sanitize_text(rest.name),
+                "city": sanitize_text(rest.city),
+                "cuisine": sanitize_text(rest.cuisine),
                 "price": dish.price,
                 "veg_type": dish.veg_type,
                 "jain_friendly": dish.jain_friendly,
                 "spice_level": dish.spice_level,
-                "allergens": dish.allergens,
+                "allergens": list(dish.allergens) if isinstance(dish.allergens, list) else None,
                 "prep_minutes": dish.prep_minutes,
                 "eta_minutes": eta_min,
                 "rating": dish.rating,

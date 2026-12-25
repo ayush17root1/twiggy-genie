@@ -147,6 +147,28 @@ async def test_safe_group_order_per_friend_safety_split_and_host_gate(
             assert imp.status_code == 200
             assert imp.json()["total"] == grp_state["total"]
             assert imp.json()["item_count"] == 3
+            assert "host_safety_warnings" in imp.json()
+
+            # Group share link MUST NOT leak owner profile/email/address or allow ordering.
+            pub_view = await http.get(f"/api/group/{share_tok}")
+            assert pub_view.status_code == 200
+            pub_json = pub_view.json()
+            for forbidden_key in (
+                "host_user_id",
+                "user_id",
+                "email",
+                "address",
+                "delivery_address",
+                "diet",
+                "allergens",
+                "default_budget",
+                "lat",
+                "lng",
+                "token_hash",
+            ):
+                assert forbidden_key not in pub_json
+            assert (await http.post(f"/api/group/{share_tok}/order")).status_code in (404, 405)
+            assert (await http.post(f"/api/group/{share_tok}/place")).status_code in (404, 405)
 
             # Closing group blocks any further friend additions (409).
             assert (await http.post(f"/api/groups/{group_id}/close", headers=hh)).status_code == 200

@@ -368,12 +368,37 @@ async def import_group_to_host_cart(
         qty_by_dish[it.dish_id] += it.quantity
 
     cart = await get_or_create_cart(db, host_user_id)
+    host_profile = await db.get(Profile, host_user_id)
+    host_constraints = (
+        compute_effective_constraints(
+            profile_diet=host_profile.diet,
+            profile_allergens=host_profile.allergens or [],
+            session_diet=cart.session_diet,
+            session_allergens=cart.session_allergens or [],
+        )
+        if host_profile is not None
+        else None
+    )
+    host_safety_warnings: list[str] = []
+
     await db.execute(delete(CartItem).where(CartItem.cart_id == cart.id))
     cart.restaurant_id = rest.id
     for dish_id, qty in qty_by_dish.items():
         dish = await db.get(Dish, dish_id)
         if dish is None:
             continue
+        if host_constraints is not None:
+            check = evaluate_dish_safety(
+                dish_name=sanitize_text(dish.name),
+                veg_type=dish.veg_type,
+                jain_friendly=dish.jain_friendly,
+                allergens=dish.allergens,
+                constraints=host_constraints,
+            )
+            if not check.allowed:
+                host_safety_warnings.append(
+                    f"{sanitize_text(dish.name)} conflicts with host profile: {check.reason}"
+                )
         db.add(
             CartItem(
                 cart_id=cart.id,
@@ -384,7 +409,9 @@ async def import_group_to_host_cart(
         )
     cart.version += 1
     await db.commit()
-    return await view_cart(db, host_user_id, now=current_now, settings=cfg)
+    payload = await view_cart(db, host_user_id, now=current_now, settings=cfg)
+    payload["host_safety_warnings"] = host_safety_warnings
+    return payload
 
 
 async def close_group_order(

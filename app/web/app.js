@@ -2001,6 +2001,14 @@
             appendLiveOrderCard(payload);
             renderCart(null);
             loadFavorites();
+          } else if (eventName === "error") {
+            const msg = payload.message || "Upstream model error.";
+            if (payload.code === "LLM_RATE_LIMITED" || payload.status_code === 429) {
+              renderRateLimitCard(assistantBody.parentElement, 20, msg);
+            } else {
+              assistantBody.textContent = `Error: ${msg}`;
+            }
+            if (state.chef) state.chef.setState("error", { message: msg });
           } else if (eventName === "done") {
             if (Array.isArray(payload.dishes)) recordDishMeta(payload.dishes);
             const finalReply = payload.reply || streamedText;

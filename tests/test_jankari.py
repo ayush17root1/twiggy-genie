@@ -286,6 +286,27 @@ async def test_jankari_endpoints_calories_weather_fallbacks_and_wheel(
             for i in auth_w.json()["items"]
         )
 
+        # Session-tightened constraints (e.g., chat narrowed diet to jain + excluded gluten)
+        # MUST apply to Jankari calories, weather, and wheel immediately.
+        tight = client.post(
+            "/api/cart/constraints",
+            json={"diet": "jain", "exclude_allergens": ["gluten"]},
+            headers=auth_h,
+        )
+        assert tight.status_code == 200
+        j_cal = client.get("/api/jankari/calories?calorie_limit=700", headers=auth_h).json()
+        assert j_cal["items"]
+        assert all(
+            i["jain_friendly"] is True and "gluten" not in (i["allergens"] or [])
+            for i in j_cal["items"]
+        )
+        j_w = client.get("/api/jankari/wheel", headers=auth_h).json()
+        assert j_w["items"]
+        assert all(
+            i["jain_friendly"] is True and "gluten" not in (i["allergens"] or [])
+            for i in j_w["items"]
+        )
+
 
 def test_jankari_web_files_use_safe_dom_only() -> None:
     js = (WEB_DIR / "jankari.js").read_text(encoding="utf-8")

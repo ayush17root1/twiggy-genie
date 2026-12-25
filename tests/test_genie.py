@@ -489,3 +489,108 @@ def test_provider_and_settings_strip_secret_whitespace() -> None:
     assert str(provider._client.base_url).rstrip("/") == (  # noqa: SLF001
         "https://generativelanguage.googleapis.com/v1beta/openai"
     )
+
+
+@pytest.mark.asyncio
+async def test_llm_rate_limit_and_timeout_handled_on_messages_and_sse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openai import APITimeoutError, RateLimitError
+
+    monkeypatch.setenv("TWIGGY_NOW", FIXED_NOW_ISO)
+    engine = await _make_seeded_engine(tmp_path, name="llm_fail.db")
+    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    port = _find_free_port()
+    public_url = f"http://127.0.0.1:{port}"
+    cfg = Settings(
+        _env_file=None,
+        public_url=public_url,
+        allowed_hosts=f"127.0.0.1:{port},127.0.0.1:*,localhost:*",
+        allowed_origins=f"{public_url},http://127.0.0.1:*,http://localhost:*",
+        twiggy_now=FIXED_NOW_ISO,
+    )
+
+    class _RaisingLLM:
+        def __init__(self) -> None:
+            self.exc: Exception | None = None
+
+        async def complete(
+            self, _messages: list[dict[str, Any]], _tools: list[dict[str, Any]]
+        ) -> LLMResponse:
+            assert self.exc is not None
+            raise self.exc
+
+    raising = _RaisingLLM()
+    agent = GenieAgent(
+        settings=cfg,
+        llm=raising,
+        token_store=SessionTokenStore(),
+        mcp_url=f"{public_url}/mcp",
+    )
+    app = create_app(settings=cfg, session_factory=factory, genie_agent=agent)
+
+    async def _override_get_db() -> AsyncIterator[AsyncSession]:
+        async with factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = _override_get_db
+    server = _LiveServer(app, port)
+    server.start()
+    try:
+        async with httpx.AsyncClient(base_url=public_url, timeout=15.0) as http:
+            tok = (
+                await http.post(
+                    "/api/eval/token",
+                    json={"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500},
+                )
+            ).json()["token"]
+            hdr = {"Authorization": f"Bearer {tok}"}
+            sess_id = (await http.post("/api/chat/sessions", headers=hdr)).json()["session_id"]
+
+            fake_req = httpx.Request("POST", "https://example.invalid/chat/completions")
+            fake_resp_429 = httpx.Response(429, request=fake_req)
+
+            # 1. RateLimitError on /messages -> HTTP 429
+            raising.exc = RateLimitError("quota hit", response=fake_resp_429, body=None)
+            r429 = await http.post(
+                f"/api/chat/sessions/{sess_id}/messages",
+                json={"message": "hello"},
+                headers=hdr,
+            )
+            assert r429.status_code == 429
+            assert "LLM_RATE_LIMITED" in r429.json()["detail"]
+
+            # 2. APITimeoutError on /messages -> HTTP 504
+            raising.exc = APITimeoutError(request=fake_req)
+            r504 = await http.post(
+                f"/api/chat/sessions/{sess_id}/messages",
+                json={"message": "hello"},
+                headers=hdr,
+            )
+            assert r504.status_code == 504
+            assert "LLM_TIMEOUT" in r504.json()["detail"]
+
+            # 3. RateLimitError on /stream SSE -> clean event: error payload
+            raising.exc = RateLimitError("quota hit", response=fake_resp_429, body=None)
+            sse_429 = await http.post(
+                f"/api/chat/sessions/{sess_id}/stream",
+                json={"message": "hello"},
+                headers=hdr,
+            )
+            assert sse_429.status_code == 200
+            assert "event: error" in sse_429.text
+            assert "LLM_RATE_LIMITED" in sse_429.text
+
+            # 4. APITimeoutError on /stream SSE -> clean event: error payload
+            raising.exc = APITimeoutError(request=fake_req)
+            sse_504 = await http.post(
+                f"/api/chat/sessions/{sess_id}/stream",
+                json={"message": "hello"},
+                headers=hdr,
+            )
+            assert sse_504.status_code == 200
+            assert "event: error" in sse_504.text
+            assert "LLM_TIMEOUT" in sse_504.text
+    finally:
+        server.stop()
+        await engine.dispose()

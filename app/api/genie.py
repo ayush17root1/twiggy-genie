@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
-from openai import APIStatusError, RateLimitError
+from openai import APIConnectionError, APIStatusError, APITimeoutError, RateLimitError
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -140,6 +140,16 @@ async def send_chat_message(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="LLM_RATE_LIMITED: Upstream model rate limit hit. Try again shortly.",
         ) from exc
+    except APITimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="LLM_TIMEOUT: Upstream model timed out. Try again shortly.",
+        ) from exc
+    except APIConnectionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="LLM_PROVIDER_ERROR: Could not reach upstream model provider.",
+        ) from exc
     except APIStatusError as exc:
         if exc.status_code == 429:
             raise HTTPException(
@@ -176,15 +186,49 @@ async def stream_chat_message(
     agent = _get_agent(request)
 
     async def sse() -> AsyncIterator[str]:
-        async for ev in agent.run_turn_events(
-            db,
-            session_id=session_id,
-            user_id=user_id,
-            user_message=body.message,
-            voice_lang=body.voice_lang,
-            interrupted=body.interrupted,
-        ):
-            yield f"event: {ev['event']}\ndata: {json.dumps(ev['data'])}\n\n"
+        try:
+            async for ev in agent.run_turn_events(
+                db,
+                session_id=session_id,
+                user_id=user_id,
+                user_message=body.message,
+                voice_lang=body.voice_lang,
+                interrupted=body.interrupted,
+            ):
+                yield f"event: {ev['event']}\ndata: {json.dumps(ev['data'])}\n\n"
+        except RateLimitError:
+            err = {
+                "code": "LLM_RATE_LIMITED",
+                "status_code": 429,
+                "message": "Upstream model rate limit hit. Try again shortly.",
+            }
+            yield f"event: error\ndata: {json.dumps(err)}\n\n"
+        except APITimeoutError:
+            err = {
+                "code": "LLM_TIMEOUT",
+                "status_code": 504,
+                "message": "Upstream model timed out. Try again shortly.",
+            }
+            yield f"event: error\ndata: {json.dumps(err)}\n\n"
+        except APIConnectionError:
+            err = {
+                "code": "LLM_PROVIDER_ERROR",
+                "status_code": 502,
+                "message": "Could not reach upstream model provider.",
+            }
+            yield f"event: error\ndata: {json.dumps(err)}\n\n"
+        except APIStatusError as exc:
+            is_429 = exc.status_code == 429
+            err = {
+                "code": "LLM_RATE_LIMITED" if is_429 else "LLM_PROVIDER_ERROR",
+                "status_code": 429 if is_429 else 502,
+                "message": (
+                    "Upstream model rate limit hit. Try again shortly."
+                    if is_429
+                    else f"Upstream model error (HTTP {exc.status_code})."
+                ),
+            }
+            yield f"event: error\ndata: {json.dumps(err)}\n\n"
 
     return StreamingResponse(
         sse(),

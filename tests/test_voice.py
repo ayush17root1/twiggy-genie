@@ -459,3 +459,56 @@ def test_resolve_effective_voice_lang_keeps_english_in_english() -> None:
     assert _resolve_effective_voice_lang("मुझे पनीर टिक्का चाहिए", "hinglish") == "hi-IN"
     assert _resolve_effective_voice_lang("kya hai", "en-IN") == "en-IN"
     assert _resolve_effective_voice_lang("hello there", "hi-IN") == "hi-IN"
+
+
+@pytest.mark.asyncio
+async def test_voice_api_failure_paths_return_clean_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi import HTTPException
+
+    from app.api.voice import _reset_tts_cooldowns
+
+    _reset_tts_cooldowns()
+
+    class FailingStreamResp:
+        def __init__(self, status_code: int) -> None:
+            self.status_code = status_code
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def aiter_lines(self):
+            if False:
+                yield ""
+
+    class FailingAsyncClient:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        async def aclose(self) -> None:
+            return None
+
+        async def post(self, *_args, **_kwargs):
+            raise httpx.ConnectError("upstream down")
+
+        def stream(self, *_args, **_kwargs):
+            return FailingStreamResp(429)
+
+    monkeypatch.setattr(httpx, "AsyncClient", FailingAsyncClient)
+    cfg = Settings(_env_file=None, gemini_api_key="test-key")
+
+    with pytest.raises(HTTPException) as stt_exc:
+        await gemini_transcribe_audio(b"a" * 200, "audio/webm", "en-IN", cfg)
+    assert stt_exc.value.status_code == 502
+    assert "VOICE_PROVIDER_ERROR" in str(stt_exc.value.detail)
+
+    with pytest.raises(HTTPException) as tts_exc:
+        async for _ in gemini_stream_tts("hello", "en-IN", cfg, None):
+            pass
+    assert tts_exc.value.status_code == 429
+    assert "TTS_RATE_LIMITED" in str(tts_exc.value.detail)
+    _reset_tts_cooldowns()

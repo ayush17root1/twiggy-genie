@@ -7,6 +7,8 @@
 - **Repository:** <https://github.com/ayush17root1/twiggy-genie>
 - **CI (GitHub Actions):** <https://github.com/ayush17root1/twiggy-genie/actions>
 - **Architecture Deep Dive:** [ARCHITECTURE.md](ARCHITECTURE.md)
+- **Compliance Audit:** [COMPLIANCE.md](COMPLIANCE.md)
+- **Judge Walkthrough & MCP Setup:** [WALKTHROUGH.md](WALKTHROUGH.md)
 - **License:** MIT ([LICENSE](LICENSE))
 
 ---
@@ -184,6 +186,8 @@ curl -s -X POST https://twiggy-genie-ten-psi.vercel.app/api/eval/token \
 - **MCP Inspector:** Transport `Streamable HTTP`, URL `https://twiggy-genie-ten-psi.vercel.app/mcp`, Header `Authorization: Bearer <TOKEN>`.
 - **Cursor (`~/.cursor/mcp.json`):** `{"mcpServers": {"twiggy": {"url": "https://twiggy-genie-ten-psi.vercel.app/mcp", "headers": {"Authorization": "Bearer TOKEN"}}}}`
 - **Claude Desktop (`mcp-remote`):** Pass `--header Authorization:${AUTH_HEADER}` with `AUTH_HEADER` in `env`.
+
+Full copy-paste configs and manual verification steps: [WALKTHROUGH.md](WALKTHROUGH.md).
 
 ---
 
