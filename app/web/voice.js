@@ -13,9 +13,11 @@
   const LANG_KEY = "twiggy_voice_lang";
   const VALID_LANGS = ["hinglish", "hi-IN", "en-IN"];
   const MAX_RECORD_MS = 16000;
-  const BARGE_IN_HOLD_MS = 300;
-  const LISTEN_ONSET_MS = 120;
-  const END_SILENCE_MS = 550;
+  const BARGE_IN_HOLD_MS = 320;
+  const LISTEN_ONSET_MS = 220;
+  const MIN_SPEECH_DURATION_MS = 350;
+  const MIN_PEAK_RMS = 0.035;
+  const END_SILENCE_MS = 650;
   const IDLE_REARM_MS = 10000;
   const STT_TIMEOUT_MS = 12000;
   const VAD_INTERVAL_MS = 30;
@@ -29,9 +31,9 @@
     "audio/ogg",
   ];
 
-  // Pure non-semantic fillers / cough markers ignored when they are the whole utterance.
+  // Pure non-semantic fillers, cough markers, or STT silence tokens ignored completely.
   const FILLER_RE =
-    /^(?:h+m+|m+m+|u+h+|u+m+|e+r+|a+h+|e+h+|o+h+|ahem|cough|hum+|hmm+|हम्म+|हं+|उम्म+|अं+)$/i;
+    /^(?:h+m+|m+m+|u+h+|u+m+|e+r+|a+h+|e+h+|o+h+|ahem|cough|hum+|hmm+|हम्म+|हं+|उम्म+|अं+|\[?silence\]?|no\s+speech|inaudible|background\s+noise|blank\s+audio|music|noise|none)$/i;
 
   function cleanForSpeech(rawText) {
     return String(rawText || "")
@@ -162,6 +164,8 @@
     let voiceAboveSince = 0;
     let silenceSince = 0;
     let speechDetected = false;
+    let speechStartedAt = 0;
+    let speechPeakRms = 0;
     let utteranceFromInterrupt = false;
     let captureStartTime = 0;
     let activeRecorder = null;
@@ -578,7 +582,9 @@
       const activeLang = lang;
       const myTurnGen = activeTurnGen;
       const startedFromInterrupt = Boolean(fromInterrupt);
-      sr.lang = activeLang === "en-IN" ? "en-IN" : "hi-IN";
+      // In hinglish mode use en-IN so English sentences stay in English letters instead of
+      // being coerced into Devanagari; hi-IN strictly uses hi-IN.
+      sr.lang = activeLang === "hi-IN" ? "hi-IN" : "en-IN";
       sr.continuous = false;
       sr.interimResults = true;
       sr.maxAlternatives = 1;
@@ -668,6 +674,8 @@
         if (fromInterrupt) {
           utteranceFromInterrupt = true;
           speechDetected = true;
+          if (!speechStartedAt) speechStartedAt = Date.now();
+          speechPeakRms = Math.max(speechPeakRms, MIN_PEAK_RMS);
         }
         listening = true;
         callState = "listening";
@@ -696,6 +704,8 @@
       const startedFromInterrupt = Boolean(fromInterrupt);
       utteranceFromInterrupt = startedFromInterrupt;
       speechDetected = startedFromInterrupt;
+      speechStartedAt = startedFromInterrupt ? Date.now() : 0;
+      speechPeakRms = startedFromInterrupt ? MIN_PEAK_RMS : 0;
       silenceSince = 0;
       voiceAboveSince = 0;
       captureStartTime = Date.now();
@@ -720,16 +730,23 @@
         const cancelled = recorderCancelled;
         const wasSpeech = speechDetected;
         const wasInterrupted = utteranceFromInterrupt;
+        const peakRms = speechPeakRms;
+        const speechDurMs = speechStartedAt ? Date.now() - speechStartedAt : 0;
         recorderCancelled = false;
         speechDetected = false;
+        speechStartedAt = 0;
+        speechPeakRms = 0;
         utteranceFromInterrupt = false;
 
         if (cancelled) {
           emitState({ error: null });
           return;
         }
-        if (!wasSpeech) {
-          // Pure silence / ambient noise: silently re-arm so call stays alive!
+        // Strict anti-hallucination gate: never send silent, tiny, or low-energy noise clips.
+        const hasRealSpeech =
+          wasSpeech &&
+          (wasInterrupted || (speechDurMs >= MIN_SPEECH_DURATION_MS && peakRms >= MIN_PEAK_RMS));
+        if (!hasRealSpeech) {
           if (callActive && !speaking && !transcribing) startCaptureLoop({ fromInterrupt: false });
           emitState({ error: null });
           return;
@@ -842,8 +859,8 @@
         const now = Date.now();
         const isBusy = speaking || callState === "thinking" || transcribing;
         const threshold = isBusy
-          ? Math.max(0.045, noiseFloor * 5.0)
-          : Math.max(0.018, noiseFloor * 3.0);
+          ? Math.max(0.05, noiseFloor * 5.0)
+          : Math.max(0.028, noiseFloor * 3.5);
 
         if (rms < threshold * 0.85 && !speechDetected && !isBusy) {
           noiseFloor = noiseFloor * 0.94 + rms * 0.06;
@@ -865,12 +882,14 @@
       // Capture / Listening state (browser SpeechRec handles its own end-of-speech!)
         if (activeSpeechRec) return;
         if (!activeRecorder) return;
-        const endThreshold = Math.max(0.014, noiseFloor * 2.4);
+        const endThreshold = Math.max(0.018, noiseFloor * 2.5);
         if (!speechDetected) {
           if (rms >= threshold) {
             if (!voiceAboveSince) voiceAboveSince = now;
             if (now - voiceAboveSince >= LISTEN_ONSET_MS) {
               speechDetected = true;
+              speechStartedAt = voiceAboveSince;
+              speechPeakRms = rms;
               silenceSince = 0;
               emitState({ error: null, notice: "Hearing you…" });
             }
@@ -878,6 +897,7 @@
             voiceAboveSince = 0;
           }
         } else if (rms >= endThreshold) {
+          speechPeakRms = Math.max(speechPeakRms, rms);
           silenceSince = 0;
         } else {
           if (!silenceSince) silenceSince = now;
@@ -1025,6 +1045,8 @@
       }
       if (!activeRecorder) return;
       speechDetected = true;
+      if (!speechStartedAt) speechStartedAt = Date.now() - MIN_SPEECH_DURATION_MS;
+      speechPeakRms = Math.max(speechPeakRms, MIN_PEAK_RMS);
       stopRecorderOnly(false);
     }
 

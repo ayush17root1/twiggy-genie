@@ -61,6 +61,95 @@ Dual output for voice playback (always include at the end of final text replies)
 
 _SPEECH_BLOCK_RE = re.compile(r"\[\[SPEECH\]\](.*?)\[\[/SPEECH\]\]", re.DOTALL | re.IGNORECASE)
 _VALID_VOICE_LANGS: frozenset[str] = frozenset({"hinglish", "hi-IN", "en-IN"})
+_DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+_LATIN_WORD_RE = re.compile(r"[a-zA-Z]+")
+_ROMAN_HINDI_WORDS: frozenset[str] = frozenset(
+    {
+        "kya",
+        "hai",
+        "hain",
+        "ho",
+        "hoon",
+        "hu",
+        "hun",
+        "mujhe",
+        "mujhko",
+        "mera",
+        "mere",
+        "meri",
+        "chahiye",
+        "bina",
+        "nahi",
+        "nhi",
+        "naa",
+        "kar",
+        "kardo",
+        "karo",
+        "karna",
+        "de",
+        "dedo",
+        "ek",
+        "teen",
+        "chaar",
+        "haan",
+        "han",
+        "hanji",
+        "haanji",
+        "theek",
+        "thik",
+        "accha",
+        "acha",
+        "achha",
+        "khana",
+        "khaana",
+        "batao",
+        "dikhao",
+        "kitna",
+        "kitne",
+        "ke",
+        "ka",
+        "ki",
+        "ko",
+        "mein",
+        "andar",
+        "wala",
+        "wali",
+        "aur",
+        "se",
+        "par",
+        "bhi",
+        "toh",
+        "thoda",
+        "zyada",
+        "jyada",
+        "kam",
+        "jaldi",
+        "aaj",
+        "abhi",
+        "mangwa",
+        "mangwana",
+        "banao",
+        "banwao",
+        "bhai",
+        "yaar",
+        "ji",
+        "le",
+        "lo",
+        "aap",
+        "aapka",
+        "kaise",
+        "kuch",
+        "koi",
+        "sab",
+        "sasta",
+        "meetha",
+        "teekha",
+        "namaste",
+        "namaskar",
+        "shukriya",
+        "dhanyawad",
+    }
+)
 
 
 def _normalize_voice_lang(raw: str | None) -> str:
@@ -73,6 +162,25 @@ def _normalize_voice_lang(raw: str | None) -> str:
     if low.startswith("en"):
         return "en-IN"
     return "hinglish"
+
+
+def _resolve_effective_voice_lang(user_message: str, selected_lang: str | None) -> str:
+    """Match English replies strictly when the user speaks English in auto/hinglish mode."""
+    base = _normalize_voice_lang(selected_lang)
+    if base in ("en-IN", "hi-IN"):
+        return base
+    text = (user_message or "").strip()
+    if not text:
+        return "en-IN"
+    has_devanagari = bool(_DEVANAGARI_RE.search(text))
+    words = [w.lower() for w in _LATIN_WORD_RE.findall(text)]
+    has_roman_hindi = any(w in _ROMAN_HINDI_WORDS for w in words)
+    if has_devanagari:
+        return "hinglish" if len(words) >= 2 else "hi-IN"
+    if has_roman_hindi:
+        return "hinglish"
+    # Pure English input -> force English for both reply and speech_text!
+    return "en-IN"
 
 
 def _clean_speech_fallback(text: str) -> str:
@@ -457,19 +565,23 @@ class GenieAgent:
         favorites = await compute_order_favorites(db, profile.user_id, limit=3)
         if voice_lang == "hi-IN":
             voice_rule = (
-                "Active voice_lang=hi-IN: End with [[SPEECH]]...[[/SPEECH]] in pure natural Hindi "
+                "STRICT LANGUAGE RULE: Reply in natural Hindi (Devanagari). "
+                "End with [[SPEECH]]...[[/SPEECH]] in pure natural Hindi "
                 "(Devanagari script only, no markdown/IDs)."
             )
         elif voice_lang == "en-IN":
             voice_rule = (
-                "Active voice_lang=en-IN: End with [[SPEECH]]...[[/SPEECH]] in concise, natural "
-                "Indian English (no markdown/IDs)."
+                "STRICT LANGUAGE RULE: The user spoke English. Reply strictly in clear, "
+                "natural English ONLY — do NOT use Hindi, Hinglish, or Devanagari words "
+                "(dish names like Paneer Tikka are fine). End with [[SPEECH]]...[[/SPEECH]] "
+                "in concise, natural Indian English only (no markdown/IDs)."
             )
         else:
             voice_rule = (
-                "Active voice_lang=hinglish: End with [[SPEECH]]...[[/SPEECH]] where EVERY Hindi "
-                "word MUST be written in Devanagari script and English words stay in English "
-                "letters. Never put Roman Hinglish inside [[SPEECH]]. Example: "
+                "Active voice_lang=hinglish: Match the user's Hinglish in Roman script. "
+                "End with [[SPEECH]]...[[/SPEECH]] where EVERY Hindi word MUST be written "
+                "in Devanagari script and English words stay in English letters. "
+                "Never put Roman Hinglish inside [[SPEECH]]. Example: "
                 "[[SPEECH]]जी! मैं Chef Genie हूँ। आपका order confirm हो गया है।[[/SPEECH]]"
             )
         profile_summary = (
@@ -615,7 +727,7 @@ class GenieAgent:
         interrupted: bool = False,
     ) -> AsyncIterator[dict[str, Any]]:
         """Run one Genie turn, yielding SSE-friendly events."""
-        active_voice_lang = _normalize_voice_lang(voice_lang)
+        active_voice_lang = _resolve_effective_voice_lang(user_message, voice_lang)
         session = await self._load_session(db, session_id, user_id)
         profile = await db.get(Profile, user_id)
         if profile is None:

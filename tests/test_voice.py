@@ -411,3 +411,51 @@ def test_dual_display_and_speech_helpers() -> None:
     disp, sp = _interrupted_confirm_messages("hinglish")
     assert "did not confirm" in disp.lower()
     assert "confirm नहीं किया" in sp
+
+
+def test_clean_transcript_strips_silence_hallucinations() -> None:
+    from app.api.voice import _clean_transcript
+
+    for junk in (
+        "",
+        "   ",
+        "[SILENCE]",
+        "[silence]",
+        "silence",
+        "No speech detected",
+        "background noise",
+        "inaudible",
+        "...",
+        "blank audio",
+    ):
+        assert _clean_transcript(junk) == "", f"Should strip {junk!r}"
+    assert _clean_transcript("  Show me spicy veg under 300  ") == "Show me spicy veg under 300"
+
+
+def test_resolve_effective_voice_lang_keeps_english_in_english() -> None:
+    from app.genie.agent import _resolve_effective_voice_lang
+
+    # Pure English sentences must ALWAYS stay en-IN even when selector is on Hinglish (auto).
+    for eng in (
+        "Show me spicy vegetarian dishes under 300",
+        "Do you have dosa?",
+        "Add two paneer tikka to my cart",
+        "Give me something light",
+        "What is in my cart?",
+        "yes",
+    ):
+        assert _resolve_effective_voice_lang(eng, "hinglish") == "en-IN", eng
+
+    # Mixed Roman Hindi must stay hinglish.
+    for hi_en in (
+        "mujhe spicy veg under 300 chahiye",
+        "ek paneer tikka add kar do",
+        "bina peanut kuch dikhao",
+        "haan kar do",
+    ):
+        assert _resolve_effective_voice_lang(hi_en, "hinglish") == "hinglish", hi_en
+
+    # Pure Devanagari Hindi -> hi-IN; explicit overrides respected.
+    assert _resolve_effective_voice_lang("मुझे पनीर टिक्का चाहिए", "hinglish") == "hi-IN"
+    assert _resolve_effective_voice_lang("kya hai", "en-IN") == "en-IN"
+    assert _resolve_effective_voice_lang("hello there", "hi-IN") == "hi-IN"

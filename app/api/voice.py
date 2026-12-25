@@ -5,6 +5,7 @@ import base64
 import binascii
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Literal
@@ -157,10 +158,21 @@ def _decode_audio(raw_b64: str) -> bytes:
     return audio_bytes
 
 
+_SILENCE_HALLUCINATION_RE = re.compile(
+    r"^(?:\[?\s*(?:silence|no\s+speech|inaudible|background\s+noise|blank\s+audio|music|noise|none|empty)\s*\]?|"
+    r"[\s.,!?;:\-…।\"'`]+)$",
+    re.IGNORECASE,
+)
+
+
 def _clean_transcript(text: str) -> str:
     cleaned = " ".join((text or "").replace("\r", " ").replace("\n", " ").split()).strip()
     if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in ('"', "'"):
         cleaned = cleaned[1:-1].strip()
+    if not cleaned or _SILENCE_HALLUCINATION_RE.match(cleaned):
+        return ""
+    if "[silence]" in cleaned.lower() or "no speech" in cleaned.lower():
+        return ""
     return cleaned[:MAX_TRANSCRIPT_CHARS]
 
 
@@ -195,18 +207,22 @@ async def gemini_transcribe_audio(
         )
 
     if lang == "hi-IN":
-        lang_hint = "Hindi (hi-IN, Devanagari or Romanized)"
+        lang_hint = "Hindi"
     elif lang == "en-IN":
-        lang_hint = "Indian English (en-IN)"
+        lang_hint = "Indian English"
     else:
-        lang_hint = "Hinglish — mixed Hindi and Indian English"
+        lang_hint = "English or Hindi/Hinglish"
 
+    # CRITICAL: Do NOT mention food ordering or example dishes here —
+    # priming causes Gemini to hallucinate fake orders like "ek chai order kar do" on silence.
     prompt = (
-        "Transcribe this short spoken food-ordering clip verbatim as plain text. "
-        "Return ONLY the spoken words — no quotes, no labels, no markdown, no commentary. "
-        "If the audio is silent, only a cough, background noise, or unintelligible, "
-        "return an empty string. "
-        f"Preferred language hint: {lang_hint}."
+        "You are a strict verbatim speech transcriber. "
+        "Transcribe ONLY clearly audible human speech from this audio clip. "
+        "Do NOT guess, invent, complete, or assume what the speaker might want to say. "
+        "If the clip is silent, very quiet, mostly background noise, breathing, a cough, "
+        "keyboard/desk clicks, or unintelligible, output EXACTLY: [SILENCE] "
+        "Otherwise output ONLY the spoken words with no quotes, labels, or commentary. "
+        f"Expected language: {lang_hint}."
     )
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     payload = {
