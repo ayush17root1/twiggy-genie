@@ -703,23 +703,25 @@
 
         // Capture / Listening state
         if (!activeRecorder) return;
-        if (rms >= threshold) {
-          silenceSince = 0;
-          if (!speechDetected) {
+        const endThreshold = Math.max(0.032, noiseFloor * 3.3);
+        if (!speechDetected) {
+          if (rms >= threshold) {
             if (!voiceAboveSince) voiceAboveSince = now;
             if (now - voiceAboveSince >= LISTEN_ONSET_MS) {
               speechDetected = true;
+              silenceSince = 0;
               emitState({ error: null, notice: "Hearing you…" });
             }
+          } else {
+            voiceAboveSince = 0;
           }
+        } else if (rms >= endThreshold) {
+          silenceSince = 0;
         } else {
-          voiceAboveSince = 0;
-          if (speechDetected) {
-            if (!silenceSince) silenceSince = now;
-            if (now - silenceSince >= END_SILENCE_MS) {
-              stopRecorderOnly(false);
-              return;
-            }
+          if (!silenceSince) silenceSince = now;
+          if (now - silenceSince >= END_SILENCE_MS) {
+            stopRecorderOnly(false);
+            return;
           }
         }
 
@@ -849,9 +851,16 @@
       return replyEnabled;
     }
 
+    function sendNow() {
+      if (!activeRecorder) return;
+      speechDetected = true;
+      stopRecorderOnly(false);
+    }
+
     return {
       startListening: startCall,
       stopListening: () => (activeRecorder ? stopRecorderOnly(false) : endCall()),
+      sendNow,
       cancelListening: endCall,
       startCall,
       endCall,

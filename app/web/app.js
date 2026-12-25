@@ -2052,8 +2052,10 @@
     const langBtn = el("voice-lang-btn");
     const replyBtn = el("voice-reply-btn");
     const stopBtn = el("voice-stop-btn");
+    const voiceSendBtn = el("voice-send-btn");
     const voiceStatePill = el("voice-state-pill");
     const voiceStatus = el("voice-status");
+    let wasVoiceListening = false;
 
     state.voice = window.TwiggyVoice.create({
       serverSpeak: async ({ text, lang, signal }) => {
@@ -2152,6 +2154,7 @@
           replyBtn.disabled = !vs.ttsSupported;
         }
         if (stopBtn) stopBtn.classList.toggle("hidden", !vs.speaking);
+        if (voiceSendBtn) voiceSendBtn.classList.toggle("hidden", !vs.listening);
         if (voiceStatus) {
           if (vs.error) voiceStatus.textContent = vs.error;
           else if (vs.callState === "thinking" || vs.transcribing) {
@@ -2163,8 +2166,31 @@
           else if (vs.notice) voiceStatus.textContent = vs.notice;
           else if (vs.error === null) voiceStatus.textContent = "";
         }
-        if (state.chef && vs.listening) {
-          state.chef.setState("listening", { immediate: true, message: `Listening (${vs.langLabel || vs.lang})…` });
+        if (state.chef) {
+          if (vs.listening) {
+            wasVoiceListening = true;
+            state.chef.setState("listening", {
+              immediate: true,
+              message: `Listening (${vs.langLabel || vs.lang})…`,
+            });
+          } else if (wasVoiceListening) {
+            wasVoiceListening = false;
+            if (vs.error) {
+              state.chef.setState("error", { immediate: true, message: vs.error });
+            } else if (vs.callState === "thinking" || vs.transcribing) {
+              state.chef.setState("checking", {
+                immediate: true,
+                message: vs.notice || "Thinking…",
+              });
+            } else if (vs.speaking) {
+              state.chef.setState("reading_back", {
+                immediate: true,
+                message: vs.notice || "Speaking…",
+              });
+            } else {
+              state.chef.setState("idle", { immediate: true, message: "Ready when you are." });
+            }
+          }
         }
       },
     });
@@ -2186,6 +2212,12 @@
     if (langBtn) langBtn.addEventListener("click", () => state.voice.toggleLang());
     if (replyBtn) replyBtn.addEventListener("click", () => state.voice.toggleReply());
     if (stopBtn) stopBtn.addEventListener("click", () => state.voice.stopSpeaking());
+    if (voiceSendBtn) {
+      voiceSendBtn.addEventListener("click", () => {
+        if (typeof state.voice.sendNow === "function") state.voice.sendNow();
+        else state.voice.stopListening();
+      });
+    }
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") {
         if (typeof state.voice.cancelListening === "function") state.voice.cancelListening();
