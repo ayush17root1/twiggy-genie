@@ -1,5 +1,6 @@
 """Server-side STT fallback (gemini-3.5-flash-lite) and streaming TTS (gemini-3.8-flash-tts)."""
 
+import asyncio
 import base64
 import binascii
 import json
@@ -188,19 +189,41 @@ async def gemini_transcribe_audio(
         },
     }
 
-    try:
-        async with httpx.AsyncClient(timeout=25.0) as client:
-            resp = await client.post(
-                url,
-                headers={"x-goog-api-key": api_key},
-                json=payload,
-            )
-    except httpx.HTTPError as exc:
-        logger.warning("Gemini voice transcription network error: %s", type(exc).__name__)
+    resp: httpx.Response | None = None
+    last_exc: httpx.HTTPError | None = None
+    async with httpx.AsyncClient(timeout=12.0) as client:
+        for attempt in range(2):
+            try:
+                resp = await client.post(
+                    url,
+                    headers={"x-goog-api-key": api_key},
+                    json=payload,
+                )
+            except httpx.HTTPError as exc:
+                last_exc = exc
+                logger.warning(
+                    "Gemini voice transcription network error (attempt %d): %s",
+                    attempt + 1,
+                    type(exc).__name__,
+                )
+                if attempt == 0:
+                    await asyncio.sleep(0.25)
+                    continue
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail="VOICE_PROVIDER_ERROR: Could not reach speech transcription service.",
+                ) from exc
+
+            if resp.status_code in (500, 502, 503, 504) and attempt == 0:
+                await asyncio.sleep(0.25)
+                continue
+            break
+
+    if resp is None:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="VOICE_PROVIDER_ERROR: Could not reach speech transcription service.",
-        ) from exc
+        ) from last_exc
 
     if resp.status_code == 429:
         raise HTTPException(

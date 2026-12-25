@@ -13,10 +13,11 @@
   const LANG_KEY = "twiggy_voice_lang";
   const VALID_LANGS = ["hinglish", "hi-IN", "en-IN"];
   const MAX_RECORD_MS = 16000;
-  const BARGE_IN_HOLD_MS = 350;
+  const BARGE_IN_HOLD_MS = 300;
   const LISTEN_ONSET_MS = 120;
-  const END_SILENCE_MS = 850;
+  const END_SILENCE_MS = 650;
   const IDLE_REARM_MS = 10000;
+  const STT_TIMEOUT_MS = 12000;
   const VAD_INTERVAL_MS = 30;
   const DEFAULT_SAMPLE_RATE = 24000;
 
@@ -148,6 +149,7 @@
     let nextPlayTime = 0;
     let speakGen = 0;
     let ttsAbortCtrl = null;
+    let sttAbortCtrl = null;
     let activeTurnGen = 0;
 
     // Continuous mic + VAD state
@@ -458,12 +460,32 @@
       }
     }
 
+    function abortActiveStt() {
+      if (sttAbortCtrl) {
+        try {
+          sttAbortCtrl.abort();
+        } catch (_e) {
+          /* ignore */
+        }
+        sttAbortCtrl = null;
+      }
+    }
+
     function stopRecorderOnly(cancelOnly = false) {
       const rec = activeRecorder;
       recorderCancelled = Boolean(cancelOnly);
       if (rec) {
         try {
-          if (rec.state !== "inactive") rec.stop();
+          if (rec.state !== "inactive") {
+            if (!cancelOnly && typeof rec.requestData === "function") {
+              try {
+                rec.requestData();
+              } catch (_e) {
+                /* ignore */
+              }
+            }
+            rec.stop();
+          }
         } catch (_e) {
           /* ignore */
         }
@@ -507,6 +529,7 @@
     function triggerBargeIn() {
       // Stop playback and abort the unfinished reply IMMEDIATELY — before transcription!
       activeTurnGen += 1;
+      abortActiveStt();
       stopSpeaking({ silent: true });
       transcribing = false;
       callState = "listening";
@@ -539,12 +562,18 @@
       const preferredMime = pickRecorderMimeType();
       let rec;
       try {
-        rec = preferredMime
-          ? new window.MediaRecorder(micStream, { mimeType: preferredMime })
-          : new window.MediaRecorder(micStream);
+        const recOpts = { audioBitsPerSecond: 24000 };
+        if (preferredMime) recOpts.mimeType = preferredMime;
+        rec = new window.MediaRecorder(micStream, recOpts);
       } catch (_e) {
-        emitState({ error: "Could not start audio recorder — type below." });
-        return;
+        try {
+          rec = preferredMime
+            ? new window.MediaRecorder(micStream, { mimeType: preferredMime })
+            : new window.MediaRecorder(micStream);
+        } catch (_e2) {
+          emitState({ error: "Could not start audio recorder — type below." });
+          return;
+        }
       }
 
       const chunks = [];
@@ -600,9 +629,22 @@
         }
 
         const myTurnGen = activeTurnGen;
+        abortActiveStt();
+        const sttCtrl = new AbortController();
+        sttAbortCtrl = sttCtrl;
+        const sttTimer = window.setTimeout(() => {
+          if (sttAbortCtrl === sttCtrl) {
+            try {
+              sttCtrl.abort();
+            } catch (_e) {
+              /* ignore */
+            }
+          }
+        }, STT_TIMEOUT_MS);
+
         transcribing = true;
         callState = "thinking";
-        emitState({ error: null, notice: "Thinking…" });
+        emitState({ error: null, notice: "Transcribing voice…" });
 
         try {
           const audioBase64 = await blobToBase64(blob);
@@ -610,6 +652,7 @@
             audioBase64,
             mimeType: actualMime || "audio/webm",
             lang: activeLang,
+            signal: sttCtrl.signal,
           });
           if (myTurnGen !== activeTurnGen) return; // Superseded by another barge-in!
           transcribing = false;
@@ -632,11 +675,16 @@
           if (myTurnGen !== activeTurnGen) return;
           transcribing = false;
           if (callActive && !speaking) startCaptureLoop({ fromInterrupt: false });
+          const timedOut = err && err.name === "AbortError";
           emitState({
-            error:
-              (err && err.message) ||
-              "Could not transcribe right now — still listening, or type below.",
+            error: timedOut
+              ? "Voice took too long — still listening, try again."
+              : (err && err.message) ||
+                "Could not transcribe right now — still listening, or type below.",
           });
+        } finally {
+          window.clearTimeout(sttTimer);
+          if (sttAbortCtrl === sttCtrl) sttAbortCtrl = null;
         }
       };
 
@@ -788,6 +836,7 @@
       callActive = false;
       callState = "idle";
       activeTurnGen += 1;
+      abortActiveStt();
       transcribing = false;
       stopSpeaking({ silent: true });
       releaseMic();

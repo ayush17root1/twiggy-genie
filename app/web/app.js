@@ -2189,7 +2189,7 @@
           state.chatAbortCtrl = null;
         }
       },
-      fallbackTranscribe: async ({ audioBase64, mimeType, lang }) => {
+      fallbackTranscribe: async ({ audioBase64, mimeType, lang, signal }) => {
         if (!state.profile && !state.evalToken) {
           throw new Error("Start Quick Try or log in first to use voice input.");
         }
@@ -2197,6 +2197,7 @@
           method: "POST",
           headers: authHeaders({ "Content-Type": "application/json" }),
           credentials: "same-origin",
+          signal,
           body: JSON.stringify({
             audio_base64: audioBase64,
             mime_type: mimeType,
