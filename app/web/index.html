@@ -9,6 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css?v=4" />
   <link rel="stylesheet" href="/static/chef.css?v=4" />
+  <link rel="stylesheet" href="/static/jankari.css?v=1" />
 </head>
 <body>
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -39,6 +40,7 @@
     <nav id="nav-bar" class="nav-bar hidden">
       <button type="button" data-tab="chat" class="tab-btn active">Genie Studio</button>
       <button type="button" data-tab="explore" class="tab-btn">Explore Menu</button>
+      <button type="button" data-tab="jankari" class="tab-btn">Genie Se Jankari</button>
       <button type="button" data-tab="orders" class="tab-btn">My Orders</button>
       <button type="button" data-tab="groups" class="tab-btn">Group Order</button>
       <button type="button" data-tab="profile" class="tab-btn">Profile &amp; Tokens</button>
@@ -275,6 +277,86 @@
       </div>
     </section>
 
+    <section id="tab-jankari" class="orders-layout hidden">
+      <div class="card spotlight-card">
+        <div class="jankari-hero-bar">
+          <div>
+            <h2>Genie Se Jankari</h2>
+            <div class="muted small-text">Works without AI chat or voice · Only real open safe dishes · Never places an order without your confirmation</div>
+          </div>
+          <div class="panel-actions">
+            <span id="jankari-ist-clock" class="jankari-tag">IST</span>
+            <button type="button" id="jankari-replay-intro-btn" class="ghost-btn">Greet again</button>
+          </div>
+        </div>
+        <div id="jankari-time-chips" class="jankari-slot-chips" role="group" aria-label="Time of day (IST)"></div>
+        <div id="jankari-toast" class="jankari-banner hidden" style="margin-top:0.65rem;"></div>
+      </div>
+
+      <div class="jankari-grid" style="margin-top:1rem;">
+        <article class="card spotlight-card jankari-card">
+          <div class="jankari-card-head">
+            <h3 class="jankari-card-title">Calorie-based</h3>
+            <span class="jankari-tag">Estimates</span>
+          </div>
+          <div class="jankari-controls">
+            <button type="button" class="jankari-preset-btn" data-cal-preset="300">300 kcal</button>
+            <button type="button" class="jankari-preset-btn is-active" data-cal-preset="500">500 kcal</button>
+            <button type="button" class="jankari-preset-btn" data-cal-preset="700">700 kcal</button>
+          </div>
+          <form id="jankari-cal-form" class="jankari-controls">
+            <input type="number" id="jankari-cal-custom" min="50" max="5000" value="500" placeholder="Custom kcal" aria-label="Custom calorie limit" />
+            <input type="number" id="jankari-cal-budget" min="0" placeholder="Max ₹ (optional)" aria-label="Optional max budget" />
+            <button type="submit" class="primary-btn">Find</button>
+          </form>
+          <div id="jankari-cal-msg" class="jankari-banner"></div>
+          <div id="jankari-cal-list" class="jankari-dish-list"></div>
+        </article>
+
+        <article class="card spotlight-card jankari-card">
+          <div class="jankari-card-head">
+            <h3 class="jankari-card-title">Weather-based</h3>
+            <span class="jankari-tag">Open-Meteo</span>
+          </div>
+          <form id="jankari-wx-form" class="jankari-controls">
+            <input type="text" id="jankari-wx-city" placeholder="Type city (e.g. Mumbai)" aria-label="City for weather" />
+            <button type="submit" class="primary-btn">Check</button>
+            <button type="button" id="jankari-wx-loc-btn" class="ghost-btn">Use location</button>
+          </form>
+          <div id="jankari-wx-summary" class="jankari-weather-pill hidden"></div>
+          <div id="jankari-wx-msg" class="jankari-banner"></div>
+          <div id="jankari-wx-list" class="jankari-dish-list"></div>
+        </article>
+
+        <article class="card spotlight-card jankari-card">
+          <div class="jankari-card-head">
+            <h3 class="jankari-card-title">Spin the wheel</h3>
+            <span class="jankari-tag">6–8 dishes</span>
+          </div>
+          <div class="jankari-controls">
+            <label class="explore-check">
+              <input type="checkbox" id="jankari-wheel-veg" />
+              <span>Veg only</span>
+            </label>
+            <input type="number" id="jankari-wheel-budget" min="0" placeholder="Max ₹ (optional)" aria-label="Wheel max budget" />
+            <button type="button" id="jankari-wheel-refresh" class="ghost-btn">Refresh</button>
+          </div>
+          <div class="jankari-wheel-wrap">
+            <div class="jankari-wheel-pointer" aria-hidden="true"></div>
+            <svg id="jankari-wheel-svg" class="jankari-wheel-svg" viewBox="0 0 300 300" role="img" aria-label="Lucky food wheel"></svg>
+          </div>
+          <div class="jankari-controls" style="justify-content:center;">
+            <button type="button" id="jankari-spin-btn" class="primary-btn">Spin!</button>
+            <button type="button" id="jankari-spin-again-btn" class="ghost-btn">Spin again</button>
+          </div>
+          <div id="jankari-wheel-msg" class="jankari-banner"></div>
+          <div id="jankari-wheel-result" class="jankari-wheel-result hidden"></div>
+        </article>
+      </div>
+
+      <div id="jankari-audit-note" class="jankari-audit-note hidden"></div>
+    </section>
+
     <section id="tab-groups" class="orders-layout hidden">
       <div class="card spotlight-card">
         <div class="panel-head">
@@ -342,6 +424,7 @@
 
   <script src="/static/chef.js"></script>
   <script src="/static/voice.js?v=4"></script>
-  <script src="/static/app.js?v=4"></script>
+  <script src="/static/jankari.js?v=1"></script>
+  <script src="/static/app.js?v=5"></script>
 </body>
 </html>

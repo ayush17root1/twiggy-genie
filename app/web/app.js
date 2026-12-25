@@ -1496,6 +1496,8 @@
     el("tab-chat").classList.toggle("hidden", target !== "chat");
     const exploreTab = el("tab-explore");
     if (exploreTab) exploreTab.classList.toggle("hidden", target !== "explore");
+    const jankariTab = el("tab-jankari");
+    if (jankariTab) jankariTab.classList.toggle("hidden", target !== "jankari");
     const ordersTab = el("tab-orders");
     if (ordersTab) ordersTab.classList.toggle("hidden", target !== "orders");
     const groupsTab = el("tab-groups");
@@ -1503,6 +1505,7 @@
     el("tab-profile").classList.toggle("hidden", target !== "profile");
     hideDishTooltip();
     if (target === "explore" && !state.exploreLoaded) loadExploreMenu();
+    if (target === "jankari" && state.jankari) state.jankari.open();
     if (target === "orders") loadOrderHistory();
     if (target === "groups") loadGroups();
   }
@@ -2043,6 +2046,46 @@
       state.chef = window.ChefGenie.mount(chatStage, { compact: true, showNotepad: true });
       state.chef.setState("greeting", { immediate: true, announce: false });
     }
+  }
+
+  if (window.GenieSeJankari) {
+    state.jankari = window.GenieSeJankari.create({
+      apiFetch: api,
+      pickPhoto: pickCategoryPhoto,
+      onAddToCart: async (item) => {
+        try {
+          const cart = await api("/api/cart/items", {
+            method: "POST",
+            body: JSON.stringify({ dish_id: item.dish_id, quantity: 1, mode: "add" }),
+          });
+          renderCart(cart);
+        } catch (err) {
+          if (String(err && err.message).includes("OTHER_RESTAURANT_IN_CART")) {
+            const ok = window.confirm(
+              `Your cart has items from another restaurant. Replace it with ${item.name} from ${item.restaurant_name}?`
+            );
+            if (!ok) return;
+            const cart = await api("/api/cart/items", {
+              method: "POST",
+              body: JSON.stringify({
+                dish_id: item.dish_id,
+                quantity: 1,
+                mode: "add",
+                clear_other_restaurant: true,
+              }),
+            });
+            renderCart(cart);
+          } else {
+            throw err;
+          }
+        }
+        const toast = el("jankari-toast");
+        if (toast) {
+          toast.textContent = `Added 1 × ${item.name} (₹${item.price}) to your cart. Review & confirm in Genie Studio — no order placed yet.`;
+          toast.classList.remove("hidden");
+        }
+      },
+    });
   }
 
   // Voice ordering setup (Web Speech API, en-IN / hi-IN, text fallback safe).
