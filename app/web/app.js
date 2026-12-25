@@ -1791,7 +1791,7 @@
       } else if (tone === "scared") {
         state.chef.setState("scared", { immediate: true });
       } else {
-        state.chef.setState("listening", { immediate: true });
+        state.chef.setState("checking", { immediate: true, message: "Checking your order…" });
       }
     }
 

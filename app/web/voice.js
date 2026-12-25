@@ -13,10 +13,10 @@
   const LANG_KEY = "twiggy_voice_lang";
   const VALID_LANGS = ["hinglish", "hi-IN", "en-IN"];
   const MAX_RECORD_MS = 16000;
-  const BARGE_IN_HOLD_MS = 300;
-  const LISTEN_ONSET_MS = 140;
-  const END_SILENCE_MS = 750;
-  const IDLE_REARM_MS = 12000;
+  const BARGE_IN_HOLD_MS = 350;
+  const LISTEN_ONSET_MS = 120;
+  const END_SILENCE_MS = 850;
+  const IDLE_REARM_MS = 10000;
   const VAD_INTERVAL_MS = 30;
   const DEFAULT_SAMPLE_RATE = 24000;
 
@@ -87,19 +87,17 @@
     });
   }
 
-  function computeSpeechBandRms(analyser, freqBuf, sampleRate) {
-    analyser.getByteFrequencyData(freqBuf);
-    const binHz = sampleRate / (analyser.fftSize || 512);
-    const startBin = Math.max(1, Math.floor(300 / binHz));
-    const endBin = Math.min(freqBuf.length - 1, Math.ceil(3400 / binHz));
-    let sumSq = 0;
-    let count = 0;
-    for (let i = startBin; i <= endBin; i += 1) {
-      const norm = freqBuf[i] / 255;
-      sumSq += norm * norm;
-      count += 1;
+  function computeMicRms(analyser, timeBuf) {
+    if (typeof analyser.getFloatTimeDomainData === "function") {
+      analyser.getFloatTimeDomainData(timeBuf);
+      let sumSq = 0;
+      for (let i = 0; i < timeBuf.length; i += 1) {
+        const s = timeBuf[i];
+        sumSq += s * s;
+      }
+      return timeBuf.length > 0 ? Math.sqrt(sumSq / timeBuf.length) : 0;
     }
-    return count > 0 ? Math.sqrt(sumSq / count) : 0;
+    return 0;
   }
 
   function createVoiceController(opts = {}) {
@@ -156,9 +154,9 @@
     let micStream = null;
     let micSource = null;
     let analyser = null;
-    let freqBuf = null;
+    let timeBuf = null;
     let vadTimer = null;
-    let noiseFloor = 0.015;
+    let noiseFloor = 0.006;
     let voiceAboveSince = 0;
     let silenceSince = 0;
     let speechDetected = false;
@@ -487,7 +485,7 @@
         micSource = null;
       }
       analyser = null;
-      freqBuf = null;
+      timeBuf = null;
     }
 
     function releaseMic() {
@@ -667,26 +665,26 @@
       try {
         micSource = ctx.createMediaStreamSource(micStream);
         analyser = ctx.createAnalyser();
-        analyser.fftSize = 512;
-        analyser.smoothingTimeConstant = 0.35;
-        freqBuf = new Uint8Array(analyser.frequencyBinCount);
+        analyser.fftSize = 1024;
+        analyser.smoothingTimeConstant = 0.2;
+        timeBuf = new Float32Array(analyser.fftSize);
         micSource.connect(analyser);
       } catch (_e) {
         return;
       }
 
       vadTimer = window.setInterval(() => {
-        if (!callActive || !analyser || !freqBuf) return;
-        const rms = computeSpeechBandRms(analyser, freqBuf, ctx.sampleRate || 48000);
+        if (!callActive || !analyser || !timeBuf) return;
+        const rms = computeMicRms(analyser, timeBuf);
         const now = Date.now();
         const isBusy = speaking || callState === "thinking" || transcribing;
         const threshold = isBusy
-          ? Math.max(0.048, noiseFloor * 4.2)
-          : Math.max(0.026, noiseFloor * 3.0);
+          ? Math.max(0.045, noiseFloor * 5.0)
+          : Math.max(0.018, noiseFloor * 3.0);
 
         if (rms < threshold * 0.85 && !speechDetected && !isBusy) {
           noiseFloor = noiseFloor * 0.94 + rms * 0.06;
-          noiseFloor = Math.min(0.06, Math.max(0.008, noiseFloor));
+          noiseFloor = Math.min(0.025, Math.max(0.002, noiseFloor));
         }
 
         if (isBusy) {
@@ -703,7 +701,7 @@
 
         // Capture / Listening state
         if (!activeRecorder) return;
-        const endThreshold = Math.max(0.032, noiseFloor * 3.3);
+        const endThreshold = Math.max(0.014, noiseFloor * 2.4);
         if (!speechDetected) {
           if (rms >= threshold) {
             if (!voiceAboveSince) voiceAboveSince = now;
@@ -778,7 +776,7 @@
       recorderStarting = false;
       micStream = stream;
       callActive = true;
-      noiseFloor = 0.015;
+      noiseFloor = 0.006;
       voiceAboveSince = 0;
       silenceSince = 0;
       startVad();
