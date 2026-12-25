@@ -89,6 +89,8 @@ class Settings(BaseSettings):
     llm_base_url: str = ""
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_tts_model: str = "gemini-3.8-flash-tts"
+    gemini_tts_voice: str = "Kore"
     groq_api_key: str = ""
     groq_model: str = "llama-3.3-70b-versatile"
     openrouter_api_key: str = ""
@@ -105,6 +107,8 @@ class Settings(BaseSettings):
         "llm_base_url",
         "gemini_api_key",
         "gemini_model",
+        "gemini_tts_model",
+        "gemini_tts_voice",
         "groq_api_key",
         "groq_model",
         "openrouter_api_key",

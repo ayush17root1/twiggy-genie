@@ -782,6 +782,41 @@ h2 { font-size: 1.18rem; }
   border-color: rgba(27, 107, 69, 0.28);
 }
 .voice-status { font-size: 0.74rem; min-height: 1em; }
+.voice-state-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 0.2rem 0.62rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--card-solid);
+  color: var(--text);
+}
+.voice-state-pill::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.voice-state-pill.is-listening {
+  color: #16a34a;
+  border-color: rgba(22, 163, 74, 0.45);
+  background: rgba(22, 163, 74, 0.12);
+}
+.voice-state-pill.is-thinking {
+  color: #d97706;
+  border-color: rgba(217, 119, 6, 0.45);
+  background: rgba(217, 119, 6, 0.12);
+}
+.voice-state-pill.is-speaking {
+  color: var(--accent);
+  border-color: rgba(230, 81, 30, 0.45);
+  background: rgba(230, 81, 30, 0.12);
+}
 .mic-btn {
   min-width: 58px;
   padding: 0.56rem 0.8rem;

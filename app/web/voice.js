@@ -1,13 +1,25 @@
-/* Twiggy + Genie Voice Ordering (Web Speech API en-IN / hi-IN + MediaRecorder server fallback).
- * Speech-in feeds the exact same chat form — NEVER skips preview or "yes" confirmation.
- * Zero external libraries, zero innerHTML.
+/* Twiggy + Genie Full-Duplex Voice Controller.
+ * - STT: Browser SpeechRecognition (en-IN / hi-IN) / MediaRecorder -> /api/voice/transcribe (gemini-3.5-flash-lite).
+ * - TTS: Streaming PCM via /api/voice/speak (gemini-3.8-flash-tts) with browser speechSynthesis last-resort fallback.
+ * - Barge-in: Continuous Web Audio VAD with echoCancellation + noiseSuppression stops playback IMMEDIATELY
+ *   on speech onset (~300 ms), clears queued audio, aborts in-flight SSE, ignores coughs/fillers, and
+ *   flags interrupted utterances so they can NEVER confirm an order.
+ * - Zero external libraries, zero innerHTML.
  */
 (() => {
   "use strict";
 
   const TTS_KEY = "twiggy_voice_reply";
   const LANG_KEY = "twiggy_voice_lang";
-  const MAX_RECORD_MS = 20000;
+  const VALID_LANGS = ["hinglish", "hi-IN", "en-IN"];
+  const MAX_RECORD_MS = 16000;
+  const BARGE_IN_HOLD_MS = 300;
+  const LISTEN_ONSET_MS = 140;
+  const END_SILENCE_MS = 1150;
+  const IDLE_REARM_MS = 12000;
+  const VAD_INTERVAL_MS = 30;
+  const DEFAULT_SAMPLE_RATE = 24000;
+
   const RECORDER_MIME_CANDIDATES = [
     "audio/webm;codecs=opus",
     "audio/webm",
@@ -16,18 +28,44 @@
     "audio/ogg",
   ];
 
+  // Pure non-semantic fillers / cough markers ignored when they are the whole utterance.
+  const FILLER_RE =
+    /^(?:h+m+|m+m+|u+h+|u+m+|e+r+|a+h+|e+h+|o+h+|ahem|cough|hum+|hmm+|हम्म+|हं+|उम्म+|अं+)$/i;
+
   function cleanForSpeech(rawText) {
     return String(rawText || "")
+      .replace(/\[\[SPEECH\]\]([\s\S]*?)\[\[\/SPEECH\]\]/gi, "$1")
       .replace(/```[\s\S]*?```/g, " ")
-      .replace(/`D\d{4}`/g, "")
-      .replace(/\bD\d{4}\b/g, "")
+      .replace(/`?D\d{4}`?/g, "")
       .replace(/₹\s*(\d+)/g, "$1 rupees")
       .replace(/\bRs\.?\s*(\d+)/gi, "$1 rupees")
-      .replace(/[*_~`#]/g, "")
-      .replace(/\|/g, ", ")
+      .replace(/[*_~`#|]/g, " ")
       .replace(/\s+/g, " ")
       .trim()
-      .slice(0, 600);
+      .slice(0, 900);
+  }
+
+  function isFillerOrNoise(text) {
+    const cleaned = String(text || "")
+      .replace(/[.,!?;:'"()[\]{}\-।…]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!cleaned) return true;
+    return FILLER_RE.test(cleaned);
+  }
+
+  function normalizeLang(raw) {
+    if (VALID_LANGS.includes(raw)) return raw;
+    const low = String(raw || "").toLowerCase();
+    if (low.startsWith("hi")) return "hi-IN";
+    if (low.startsWith("en")) return "en-IN";
+    return "hinglish";
+  }
+
+  function langLabel(lang) {
+    if (lang === "hi-IN") return "हिन्दी";
+    if (lang === "en-IN") return "English";
+    return "Hinglish";
   }
 
   function pickRecorderMimeType() {
@@ -49,11 +87,33 @@
     });
   }
 
+  function computeSpeechBandRms(analyser, freqBuf, sampleRate) {
+    analyser.getByteFrequencyData(freqBuf);
+    const binHz = sampleRate / (analyser.fftSize || 512);
+    const startBin = Math.max(1, Math.floor(300 / binHz));
+    const endBin = Math.min(freqBuf.length - 1, Math.ceil(3400 / binHz));
+    let sumSq = 0;
+    let count = 0;
+    for (let i = startBin; i <= endBin; i += 1) {
+      const norm = freqBuf[i] / 255;
+      sumSq += norm * norm;
+      count += 1;
+    }
+    return count > 0 ? Math.sqrt(sumSq / count) : 0;
+  }
+
   function createVoiceController(opts = {}) {
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
     const synth = window.speechSynthesis || null;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext || null;
+
     const fallbackTranscribe =
       typeof opts.fallbackTranscribe === "function" ? opts.fallbackTranscribe : null;
+    const serverSpeak = typeof opts.serverSpeak === "function" ? opts.serverSpeak : null;
+    const onFinal = typeof opts.onFinal === "function" ? opts.onFinal : () => {};
+    const onInterrupt = typeof opts.onInterrupt === "function" ? opts.onInterrupt : () => {};
+    const onStateChange = typeof opts.onStateChange === "function" ? opts.onStateChange : () => {};
+
     const canUseRecorder = Boolean(
       typeof window.MediaRecorder !== "undefined" &&
         window.navigator &&
@@ -61,98 +121,131 @@
         typeof window.navigator.mediaDevices.getUserMedia === "function" &&
         fallbackTranscribe
     );
+    const sttSupported = Boolean(canUseRecorder || SpeechRec);
+    const ttsSupported = Boolean(serverSpeak || synth);
 
-    let lang = "en-IN";
-    let replyEnabled = false;
+    let lang = "hinglish";
+    let replyEnabled = true;
     try {
       const savedLang = window.localStorage.getItem(LANG_KEY);
-      if (savedLang === "hi-IN" || savedLang === "en-IN") lang = savedLang;
+      if (savedLang) lang = normalizeLang(savedLang);
       const savedTts = window.localStorage.getItem(TTS_KEY);
-      if (savedTts === "on") replyEnabled = true;
+      if (savedTts === "off") replyEnabled = false;
+      else if (savedTts === "on") replyEnabled = true;
     } catch (_e) {
       /* ignore storage errors */
     }
 
-    let recognition = null;
+    // Core voice-call state
+    let callActive = false;
+    let callState = "idle"; // "idle" | "listening" | "thinking" | "speaking"
     let listening = false;
     let speaking = false;
     let transcribing = false;
-    let stoppedByUser = false;
-    let preferFallback = false;
-    let mode = SpeechRec ? "browser" : canUseRecorder ? "server" : "none";
+    let mode = canUseRecorder ? "duplex" : SpeechRec ? "browser" : "none";
 
+    // Playback state (Web Audio PCM queue + abortable fetch + fallback synth)
+    let audioCtx = null;
+    let activeSources = [];
+    let nextPlayTime = 0;
+    let speakGen = 0;
+    let ttsAbortCtrl = null;
+    let activeTurnGen = 0;
+
+    // Continuous mic + VAD state
+    let micStream = null;
+    let micSource = null;
+    let analyser = null;
+    let freqBuf = null;
+    let vadTimer = null;
+    let noiseFloor = 0.015;
+    let voiceAboveSince = 0;
+    let silenceSince = 0;
+    let speechDetected = false;
+    let utteranceFromInterrupt = false;
+    let captureStartTime = 0;
     let activeRecorder = null;
-    let activeStream = null;
-    let recordTimer = null;
     let recorderCancelled = false;
     let recorderStarting = false;
+    let lastNotice = null;
+    let lastError = null;
 
-    const onInterim = typeof opts.onInterim === "function" ? opts.onInterim : () => {};
-    const onFinal = typeof opts.onFinal === "function" ? opts.onFinal : () => {};
-    const onStateChange = typeof opts.onStateChange === "function" ? opts.onStateChange : () => {};
-
-    function detachRecognition(rec) {
-      if (!rec) return;
-      rec.onstart = null;
-      rec.onresult = null;
-      rec.onerror = null;
-      rec.onend = null;
-      if (recognition === rec) recognition = null;
-    }
-
-    function clearRecordTimer() {
-      if (recordTimer !== null) {
-        window.clearTimeout(recordTimer);
-        recordTimer = null;
+    function ensureAudioContext() {
+      if (!AudioCtx) return null;
+      if (!audioCtx) {
+        try {
+          audioCtx = new AudioCtx();
+        } catch (_e) {
+          audioCtx = null;
+        }
       }
-    }
-
-    function stopStream(stream) {
-      if (!stream || typeof stream.getTracks !== "function") return;
-      try {
-        stream.getTracks().forEach((track) => track.stop());
-      } catch (_e) {
-        /* ignore */
+      if (audioCtx && audioCtx.state === "suspended" && typeof audioCtx.resume === "function") {
+        audioCtx.resume().catch(() => {});
       }
-    }
-
-    function friendlyErrorMessage(errorCode, activeLang) {
-      const otherLang = activeLang === "hi-IN" ? "en-IN" : "hi-IN";
-      switch (errorCode) {
-        case "not-allowed":
-          return "Microphone permission denied. Allow mic access in your browser address bar, or type below.";
-        case "service-not-allowed":
-          return "Speech recognition is blocked by this browser or device settings. Try Chrome/Edge, or type below.";
-        case "no-speech":
-          return "Didn't catch any speech — tap Mic and try again.";
-        case "audio-capture":
-          return "No microphone found or it's in use by another app. Check your mic or type below.";
-        case "network":
-          return "Browser speech service unreachable (common in Brave, embedded previews, offline, or restricted networks). Try Chrome/Edge over HTTPS, or type below.";
-        case "language-not-supported":
-          return `Voice language ${activeLang} isn't supported here — tap ${otherLang} or type below.`;
-        case "aborted":
-          return "Voice input stopped — tap Mic to try again.";
-        default:
-          return "Voice input didn't work just now — try again or type below.";
-      }
+      return audioCtx;
     }
 
     function emitState(extra = {}) {
+      if ("error" in extra) lastError = extra.error;
+      if ("notice" in extra) lastNotice = extra.notice;
+      const derivedState = callActive
+        ? speaking
+          ? "speaking"
+          : transcribing
+          ? "thinking"
+          : listening
+          ? "listening"
+          : callState === "thinking"
+          ? "thinking"
+          : "listening"
+        : speaking
+        ? "speaking"
+        : transcribing
+        ? "thinking"
+        : "idle";
+      callState = derivedState;
       onStateChange({
+        callActive,
+        callState,
         listening,
         speaking,
         transcribing,
         mode,
         lang,
+        langLabel: langLabel(lang),
         replyEnabled,
-        sttSupported: Boolean(SpeechRec || canUseRecorder),
-        ttsSupported: Boolean(synth),
+        sttSupported,
+        ttsSupported,
         ...extra,
       });
     }
 
-    function stopSpeaking() {
+    function stopAllAudioNodes() {
+      const nodes = activeSources;
+      activeSources = [];
+      for (const node of nodes) {
+        try {
+          node.onended = null;
+          node.stop(0);
+          node.disconnect();
+        } catch (_e) {
+          /* already stopped */
+        }
+      }
+      nextPlayTime = 0;
+    }
+
+    function stopSpeaking(optsInner = {}) {
+      speakGen += 1;
+      if (ttsAbortCtrl) {
+        try {
+          ttsAbortCtrl.abort();
+        } catch (_e) {
+          /* ignore */
+        }
+        ttsAbortCtrl = null;
+      }
+      stopAllAudioNodes();
       if (synth) {
         try {
           synth.cancel();
@@ -161,42 +254,92 @@
         }
       }
       speaking = false;
-      emitState();
+      if (!optsInner.silent) emitState();
     }
 
-    function pickVoice(targetLang) {
-      if (!synth || typeof synth.getVoices !== "function") return null;
-      const voices = synth.getVoices() || [];
-      if (!voices.length) return null;
-      return (
+    function finishSpeakingIfDone(gen) {
+      if (gen !== speakGen) return;
+      if (activeSources.length > 0) return;
+      speaking = false;
+      if (callActive && !transcribing && !activeRecorder) {
+        startCaptureLoop({ fromInterrupt: false });
+      }
+      emitState({ error: null });
+    }
+
+    function schedulePcm16Chunk(pcmBytes, sampleRate, gen) {
+      if (gen !== speakGen || !pcmBytes || pcmBytes.byteLength < 2) return;
+      const ctx = ensureAudioContext();
+      if (!ctx) return;
+
+      const sampleCount = Math.floor(pcmBytes.byteLength / 2);
+      const floatData = new Float32Array(sampleCount);
+      const view = new DataView(pcmBytes.buffer, pcmBytes.byteOffset, sampleCount * 2);
+      for (let i = 0; i < sampleCount; i += 1) {
+        floatData[i] = view.getInt16(i * 2, true) / 32768;
+      }
+
+      const buffer = ctx.createBuffer(1, sampleCount, sampleRate || DEFAULT_SAMPLE_RATE);
+      buffer.getChannelData(0).set(floatData);
+
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(ctx.destination);
+
+      const now = ctx.currentTime;
+      if (nextPlayTime < now + 0.02) nextPlayTime = now + 0.02;
+      const startAt = nextPlayTime;
+      nextPlayTime = startAt + buffer.duration;
+
+      activeSources.push(src);
+      src.onended = () => {
+        activeSources = activeSources.filter((n) => n !== src);
+        try {
+          src.disconnect();
+        } catch (_e) {
+          /* ignore */
+        }
+        finishSpeakingIfDone(gen);
+      };
+      src.start(startAt);
+    }
+
+    function speakWithBrowserFallback(spoken, gen) {
+      if (!synth || gen !== speakGen) {
+        finishSpeakingIfDone(gen);
+        return false;
+      }
+      const targetLang = lang === "en-IN" ? "en-IN" : "hi-IN";
+      const utter = new SpeechSynthesisUtterance(spoken);
+      utter.lang = targetLang;
+      utter.rate = 0.94;
+      const voices = typeof synth.getVoices === "function" ? synth.getVoices() || [] : [];
+      const match =
         voices.find((v) => v.lang && v.lang.toLowerCase() === targetLang.toLowerCase()) ||
         voices.find(
           (v) => v.lang && v.lang.toLowerCase().startsWith(targetLang.slice(0, 2).toLowerCase())
         ) ||
-        voices[0]
-      );
-    }
-
-    function speak(text, force = false) {
-      if (!synth || (!replyEnabled && !force)) return false;
-      const spoken = cleanForSpeech(text);
-      if (!spoken) return false;
-      stopSpeaking();
-      const utter = new SpeechSynthesisUtterance(spoken);
-      utter.lang = lang;
-      utter.rate = 1.02;
-      const voice = pickVoice(lang);
-      if (voice) utter.voice = voice;
+        voices[0];
+      if (match) utter.voice = match;
       utter.onstart = () => {
+        if (gen !== speakGen) return;
         speaking = true;
-        emitState();
+        emitState({ error: null });
       };
       utter.onend = () => {
+        if (gen !== speakGen) return;
         speaking = false;
-        emitState();
+        if (callActive && !transcribing && !activeRecorder) {
+          startCaptureLoop({ fromInterrupt: false });
+        }
+        emitState({ error: null });
       };
       utter.onerror = () => {
+        if (gen !== speakGen) return;
         speaking = false;
+        if (callActive && !transcribing && !activeRecorder) {
+          startCaptureLoop({ fromInterrupt: false });
+        }
         emitState();
       };
       try {
@@ -209,146 +352,246 @@
       }
     }
 
-    function stopListening(cancelOnly = false) {
-      if (recorderStarting) {
-        recorderCancelled = true;
-        listening = false;
-        emitState({ error: null });
-        return;
-      }
-      if (activeRecorder) {
-        const rec = activeRecorder;
-        recorderCancelled = Boolean(cancelOnly);
-        clearRecordTimer();
-        listening = false;
-        try {
-          if (rec.state !== "inactive") {
-            rec.stop();
-          } else {
-            stopStream(activeStream);
-            activeStream = null;
-            activeRecorder = null;
-          }
-        } catch (_e) {
-          stopStream(activeStream);
-          activeStream = null;
-          activeRecorder = null;
+    async function speak(text, forceOrOpts = false) {
+      const optsObj = typeof forceOrOpts === "object" && forceOrOpts ? forceOrOpts : {};
+      const force = typeof forceOrOpts === "boolean" ? forceOrOpts : Boolean(optsObj.force);
+      const expectedGen = typeof optsObj.turnGen === "number" ? optsObj.turnGen : null;
+
+      if (expectedGen !== null && expectedGen !== activeTurnGen) return false;
+      if (!ttsSupported || (!replyEnabled && !force)) {
+        if (callActive && !transcribing && !activeRecorder) {
+          startCaptureLoop({ fromInterrupt: false });
         }
-        emitState({ error: null });
-        return;
+        return false;
       }
 
-      const rec = recognition;
-      stoppedByUser = true;
-      listening = false;
+      const spoken = cleanForSpeech(text);
+      if (!spoken) {
+        if (callActive && !transcribing && !activeRecorder) {
+          startCaptureLoop({ fromInterrupt: false });
+        }
+        return false;
+      }
+
+      stopSpeaking({ silent: true });
+      const gen = speakGen;
+      speaking = true;
+      emitState({ error: null, notice: "Speaking…" });
+
+      if (!serverSpeak) {
+        return speakWithBrowserFallback(spoken, gen);
+      }
+
+      const ctrl = new AbortController();
+      ttsAbortCtrl = ctrl;
+      try {
+        const resp = await serverSpeak({
+          text: spoken,
+          lang,
+          signal: ctrl.signal,
+        });
+        if (gen !== speakGen) return false;
+        if (!resp || !resp.ok || !resp.body) {
+          if (ttsAbortCtrl === ctrl) ttsAbortCtrl = null;
+          return speakWithBrowserFallback(spoken, gen);
+        }
+
+        const sampleRateHeader = Number(resp.headers.get("X-Audio-Sample-Rate") || DEFAULT_SAMPLE_RATE);
+        const sampleRate =
+          Number.isFinite(sampleRateHeader) && sampleRateHeader >= 8000 && sampleRateHeader <= 48000
+            ? sampleRateHeader
+            : DEFAULT_SAMPLE_RATE;
+
+        const reader = resp.body.getReader();
+        let leftover = new Uint8Array(0);
+        let receivedAny = false;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (gen !== speakGen) {
+            try {
+              reader.cancel();
+            } catch (_e) {
+              /* ignore */
+            }
+            return false;
+          }
+          if (done) break;
+          if (!value || !value.byteLength) continue;
+          receivedAny = true;
+
+          let combined;
+          if (leftover.byteLength) {
+            combined = new Uint8Array(leftover.byteLength + value.byteLength);
+            combined.set(leftover, 0);
+            combined.set(value, leftover.byteLength);
+          } else {
+            combined = value;
+          }
+          const usableLen = combined.byteLength - (combined.byteLength % 2);
+          if (usableLen > 0) {
+            schedulePcm16Chunk(combined.subarray(0, usableLen), sampleRate, gen);
+          }
+          leftover = usableLen < combined.byteLength ? combined.slice(usableLen) : new Uint8Array(0);
+        }
+        if (ttsAbortCtrl === ctrl) ttsAbortCtrl = null;
+        if (!receivedAny) {
+          return speakWithBrowserFallback(spoken, gen);
+        }
+        finishSpeakingIfDone(gen);
+        return true;
+      } catch (err) {
+        if (ttsAbortCtrl === ctrl) ttsAbortCtrl = null;
+        if (gen !== speakGen || (err && err.name === "AbortError")) return false;
+        return speakWithBrowserFallback(spoken, gen);
+      }
+    }
+
+    function stopRecorderOnly(cancelOnly = false) {
+      const rec = activeRecorder;
+      recorderCancelled = Boolean(cancelOnly);
       if (rec) {
         try {
-          if (cancelOnly && typeof rec.abort === "function") rec.abort();
-          else rec.stop();
+          if (rec.state !== "inactive") rec.stop();
         } catch (_e) {
-          detachRecognition(rec);
+          /* ignore */
         }
       }
-      emitState({ error: null });
+      listening = false;
     }
 
-    function cancelListening() {
-      stopListening(true);
-    }
-
-    async function startServerRecorder(switchedNotice) {
-      if (!canUseRecorder) {
-        emitState({ error: friendlyErrorMessage("network", lang) });
-        return false;
+    function stopVad() {
+      if (vadTimer !== null) {
+        window.clearInterval(vadTimer);
+        vadTimer = null;
       }
-      if (window.isSecureContext === false) {
-        emitState({ error: "Microphone requires HTTPS or localhost — please type below." });
-        return false;
-      }
-      if (transcribing || recorderStarting || activeRecorder) return false;
-
-      const activeLang = lang;
-      mode = "server";
-      recorderCancelled = false;
-      recorderStarting = true;
-      emitState({ error: null, notice: "Opening microphone…" });
-
-      let stream = null;
-      try {
-        stream = await window.navigator.mediaDevices.getUserMedia({ audio: true });
-      } catch (err) {
-        recorderStarting = false;
-        const name = err && err.name ? String(err.name) : "";
-        if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-          emitState({ error: friendlyErrorMessage("not-allowed", activeLang) });
-        } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
-          emitState({ error: friendlyErrorMessage("audio-capture", activeLang) });
-        } else {
-          emitState({ error: "Could not access microphone — allow mic permission or type below." });
+      if (micSource) {
+        try {
+          micSource.disconnect();
+        } catch (_e) {
+          /* ignore */
         }
-        return false;
+        micSource = null;
       }
+      analyser = null;
+      freqBuf = null;
+    }
 
+    function releaseMic() {
+      stopVad();
+      stopRecorderOnly(true);
+      if (micStream && typeof micStream.getTracks === "function") {
+        try {
+          micStream.getTracks().forEach((t) => t.stop());
+        } catch (_e) {
+          /* ignore */
+        }
+      }
+      micStream = null;
+      activeRecorder = null;
+      listening = false;
       recorderStarting = false;
-      if (recorderCancelled) {
-        stopStream(stream);
-        emitState({ error: null });
-        return false;
+    }
+
+    function triggerBargeIn() {
+      // Stop playback and abort the unfinished reply IMMEDIATELY — before transcription!
+      activeTurnGen += 1;
+      stopSpeaking({ silent: true });
+      transcribing = false;
+      callState = "listening";
+      try {
+        onInterrupt();
+      } catch (_e) {
+        /* ignore */
+      }
+      voiceAboveSince = 0;
+      silenceSince = 0;
+      startCaptureLoop({ fromInterrupt: true });
+      emitState({
+        error: null,
+        notice: "Listening… (interrupted reply)",
+      });
+    }
+
+    function startCaptureLoop({ fromInterrupt = false } = {}) {
+      if (!callActive || !micStream || !canUseRecorder) return;
+      if (activeRecorder && activeRecorder.state === "recording") {
+        if (fromInterrupt) {
+          utteranceFromInterrupt = true;
+          speechDetected = true;
+        }
+        listening = true;
+        callState = "listening";
+        return;
       }
 
       const preferredMime = pickRecorderMimeType();
-      let rec = null;
+      let rec;
       try {
         rec = preferredMime
-          ? new window.MediaRecorder(stream, { mimeType: preferredMime })
-          : new window.MediaRecorder(stream);
+          ? new window.MediaRecorder(micStream, { mimeType: preferredMime })
+          : new window.MediaRecorder(micStream);
       } catch (_e) {
-        stopStream(stream);
-        emitState({ error: "Could not start audio recorder in this browser — type below." });
-        return false;
+        emitState({ error: "Could not start audio recorder — type below." });
+        return;
       }
 
       const chunks = [];
-      activeStream = stream;
+      const activeLang = lang;
+      const startedFromInterrupt = Boolean(fromInterrupt);
+      utteranceFromInterrupt = startedFromInterrupt;
+      speechDetected = startedFromInterrupt;
+      silenceSince = 0;
+      voiceAboveSince = 0;
+      captureStartTime = Date.now();
+      recorderCancelled = false;
       activeRecorder = rec;
       listening = true;
+      callState = "listening";
 
       rec.ondataavailable = (ev) => {
         if (ev && ev.data && ev.data.size > 0) chunks.push(ev.data);
       };
 
       rec.onerror = () => {
-        clearRecordTimer();
-        listening = false;
-        stopStream(stream);
-        if (activeStream === stream) activeStream = null;
         if (activeRecorder === rec) activeRecorder = null;
-        emitState({ error: "Recording failed — tap Mic to try again or type below." });
+        listening = false;
+        if (callActive) emitState({ error: "Recording hiccup — still listening, try again." });
       };
 
       rec.onstop = async () => {
-        clearRecordTimer();
+        if (activeRecorder === rec) activeRecorder = null;
         listening = false;
         const cancelled = recorderCancelled;
+        const wasSpeech = speechDetected;
+        const wasInterrupted = utteranceFromInterrupt;
         recorderCancelled = false;
-        stopStream(stream);
-        if (activeStream === stream) activeStream = null;
-        if (activeRecorder === rec) activeRecorder = null;
+        speechDetected = false;
+        utteranceFromInterrupt = false;
 
         if (cancelled) {
+          emitState({ error: null });
+          return;
+        }
+        if (!wasSpeech) {
+          // Pure silence / ambient noise: silently re-arm so call stays alive!
+          if (callActive && !speaking && !transcribing) startCaptureLoop({ fromInterrupt: false });
           emitState({ error: null });
           return;
         }
 
         const actualMime = (rec.mimeType || preferredMime || "audio/webm").split(";", 1)[0].trim();
         const blob = new Blob(chunks, { type: actualMime || "audio/webm" });
-        if (!blob.size) {
-          emitState({ error: "Didn't catch any speech — tap Mic and try again." });
+        if (blob.size < 200) {
+          if (callActive && !speaking && !transcribing) startCaptureLoop({ fromInterrupt: false });
+          emitState({ error: null });
           return;
         }
 
+        const myTurnGen = activeTurnGen;
         transcribing = true;
-        emitState({ error: null, notice: "Transcribing your order…" });
+        callState = "thinking";
+        emitState({ error: null, notice: "Thinking…" });
+
         try {
           const audioBase64 = await blobToBase64(blob);
           const result = await fallbackTranscribe({
@@ -356,181 +599,216 @@
             mimeType: actualMime || "audio/webm",
             lang: activeLang,
           });
+          if (myTurnGen !== activeTurnGen) return; // Superseded by another barge-in!
           transcribing = false;
           const text = result && typeof result.text === "string" ? result.text.trim() : "";
-          if (!text) {
-            emitState({ error: "Didn't catch any speech — tap Mic and try again." });
+          if (!text || isFillerOrNoise(text)) {
+            if (callActive && !speaking) startCaptureLoop({ fromInterrupt: false });
+            emitState({
+              error: null,
+              notice: text ? "Ignored filler — still listening…" : "Didn't catch that — still listening…",
+            });
             return;
           }
-          emitState({ error: null });
-          onFinal(text);
+          emitState({ error: null, notice: `Heard: "${text}"` });
+          onFinal(text, {
+            interrupted: wasInterrupted,
+            turnGen: myTurnGen,
+            voiceLang: activeLang,
+          });
         } catch (err) {
+          if (myTurnGen !== activeTurnGen) return;
           transcribing = false;
-          const msg =
-            err && err.message
-              ? String(err.message)
-              : "Could not transcribe voice just now — try again or type below.";
-          emitState({ error: msg });
+          if (callActive && !speaking) startCaptureLoop({ fromInterrupt: false });
+          emitState({
+            error:
+              (err && err.message) ||
+              "Could not transcribe right now — still listening, or type below.",
+          });
         }
       };
 
       try {
-        rec.start();
-        recordTimer = window.setTimeout(() => {
-          if (activeRecorder === rec && rec.state !== "inactive") {
-            try {
-              rec.stop();
-            } catch (_e) {
-              /* ignore */
-            }
-          }
-        }, MAX_RECORD_MS);
-        emitState({
-          error: null,
-          notice:
-            switchedNotice || `Recording (${activeLang})… speak your order, then tap Stop.`,
-        });
-        return true;
+        rec.start(250);
       } catch (_e) {
-        clearRecordTimer();
+        if (activeRecorder === rec) activeRecorder = null;
         listening = false;
-        stopStream(stream);
-        activeStream = null;
-        activeRecorder = null;
-        emitState({ error: "Could not start microphone — try again or type below." });
-        return false;
+        emitState({ error: "Could not start microphone capture — try again or type below." });
+        return;
       }
+
+      emitState({
+        error: null,
+        notice: startedFromInterrupt
+          ? "Listening… (interrupted reply)"
+          : `Listening (${langLabel(activeLang)})…`,
+      });
     }
 
-    function startListening() {
-      if (transcribing) return false;
-      if (!SpeechRec && !canUseRecorder) {
-        emitState({ error: "Voice input isn't supported in this browser — please type below." });
+    function startVad() {
+      stopVad();
+      if (!micStream) return;
+      const ctx = ensureAudioContext();
+      if (!ctx || typeof ctx.createAnalyser !== "function") return;
+      try {
+        micSource = ctx.createMediaStreamSource(micStream);
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 512;
+        analyser.smoothingTimeConstant = 0.35;
+        freqBuf = new Uint8Array(analyser.frequencyBinCount);
+        micSource.connect(analyser);
+      } catch (_e) {
+        return;
+      }
+
+      vadTimer = window.setInterval(() => {
+        if (!callActive || !analyser || !freqBuf) return;
+        const rms = computeSpeechBandRms(analyser, freqBuf, ctx.sampleRate || 48000);
+        const now = Date.now();
+        const isBusy = speaking || callState === "thinking" || transcribing;
+        const threshold = isBusy
+          ? Math.max(0.048, noiseFloor * 4.2)
+          : Math.max(0.026, noiseFloor * 3.0);
+
+        if (rms < threshold * 0.85 && !speechDetected && !isBusy) {
+          noiseFloor = noiseFloor * 0.94 + rms * 0.06;
+          noiseFloor = Math.min(0.06, Math.max(0.008, noiseFloor));
+        }
+
+        if (isBusy) {
+          if (rms >= threshold) {
+            if (!voiceAboveSince) voiceAboveSince = now;
+            if (now - voiceAboveSince >= BARGE_IN_HOLD_MS) {
+              triggerBargeIn();
+            }
+          } else {
+            voiceAboveSince = 0;
+          }
+          return;
+        }
+
+        // Capture / Listening state
+        if (!activeRecorder) return;
+        if (rms >= threshold) {
+          silenceSince = 0;
+          if (!speechDetected) {
+            if (!voiceAboveSince) voiceAboveSince = now;
+            if (now - voiceAboveSince >= LISTEN_ONSET_MS) {
+              speechDetected = true;
+              emitState({ error: null, notice: "Hearing you…" });
+            }
+          }
+        } else {
+          voiceAboveSince = 0;
+          if (speechDetected) {
+            if (!silenceSince) silenceSince = now;
+            if (now - silenceSince >= END_SILENCE_MS) {
+              stopRecorderOnly(false);
+              return;
+            }
+          }
+        }
+
+        const elapsed = now - captureStartTime;
+        if (speechDetected && elapsed >= MAX_RECORD_MS) {
+          stopRecorderOnly(false);
+        } else if (!speechDetected && elapsed >= IDLE_REARM_MS) {
+          stopRecorderOnly(false);
+        }
+      }, VAD_INTERVAL_MS);
+    }
+
+    async function startCall() {
+      if (callActive || recorderStarting) return true;
+      if (!canUseRecorder) {
+        emitState({
+          error: "Hands-free voice requires a browser with microphone recording — please type below.",
+        });
         return false;
       }
       if (window.isSecureContext === false) {
         emitState({ error: "Microphone requires HTTPS or localhost — please type below." });
         return false;
       }
-      stopSpeaking();
-      if (listening || recorderStarting) {
-        stopListening(false);
-        return false;
-      }
-      if (preferFallback || !SpeechRec) {
-        startServerRecorder();
-        return true;
-      }
-      if (recognition) {
-        const prev = recognition;
-        detachRecognition(prev);
-        try {
-          prev.abort();
-        } catch (_e) {
-          /* ignore */
-        }
-      }
 
-      const rec = new SpeechRec();
-      const activeLang = lang;
-      mode = "browser";
-      recognition = rec;
-      stoppedByUser = false;
-      rec.lang = activeLang;
-      rec.continuous = false;
-      rec.interimResults = true;
-      rec.maxAlternatives = 1;
+      ensureAudioContext();
+      recorderStarting = true;
+      emitState({ error: null, notice: "Opening microphone…" });
 
-      let finalTranscript = "";
-      let lastInterim = "";
-      let hadError = false;
-      let submitted = false;
-
-      emitState({ error: null });
-
-      rec.onstart = () => {
-        if (recognition !== rec) return;
-        listening = true;
-        emitState({ error: null });
-      };
-      rec.onresult = (event) => {
-        if (recognition !== rec) return;
-        let interim = "";
-        for (let i = event.resultIndex; i < event.results.length; i += 1) {
-          const piece = event.results[i][0] ? event.results[i][0].transcript : "";
-          if (event.results[i].isFinal) {
-            finalTranscript += piece;
-          } else {
-            interim += piece;
-          }
-        }
-        lastInterim = interim.trim();
-        const combined = (finalTranscript + interim).trim();
-        if (combined) onInterim(combined);
-      };
-      rec.onerror = (event) => {
-        if (recognition !== rec) return;
-        listening = false;
-        const code = event && event.error ? String(event.error) : "unknown";
-        if (code === "aborted" && stoppedByUser) {
-          emitState({ error: null });
-          return;
-        }
-        if ((code === "network" || code === "service-not-allowed") && canUseRecorder) {
-          preferFallback = true;
-          detachRecognition(rec);
-          startServerRecorder(
-            "Using server voice (browser speech blocked) — speak, then tap Stop."
-          );
-          return;
-        }
-        hadError = true;
-        emitState({ error: friendlyErrorMessage(code, activeLang) });
-      };
-      rec.onend = () => {
-        if (recognition !== rec) return;
-        listening = false;
-        const userStopped = stoppedByUser;
-        stoppedByUser = false;
-        detachRecognition(rec);
-        const clean = finalTranscript.trim();
-        if (hadError) {
-          emitState();
-          return;
-        }
-        if (clean && !submitted) {
-          submitted = true;
-          emitState({ error: null });
-          onFinal(clean);
-          return;
-        }
-        if (userStopped && lastInterim) {
-          emitState({ error: null, notice: "Stopped — check the text and press Send." });
-          return;
-        }
-        emitState({ error: null });
-      };
+      let stream;
       try {
-        rec.start();
-        return true;
-      } catch (_e) {
-        listening = false;
-        stoppedByUser = false;
-        detachRecognition(rec);
-        if (canUseRecorder) {
-          preferFallback = true;
-          startServerRecorder(
-            "Using server voice (browser speech unavailable) — speak, then tap Stop."
-          );
-          return true;
+        stream = await window.navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+      } catch (err) {
+        recorderStarting = false;
+        const name = err && err.name ? String(err.name) : "";
+        if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+          emitState({
+            error: "Microphone permission denied. Allow mic access in your browser address bar.",
+          });
+        } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+          emitState({ error: "No microphone found or it is in use by another app." });
+        } else {
+          emitState({ error: "Could not access microphone — allow permission or type below." });
         }
-        emitState({ error: "Could not start microphone — try again or type below." });
         return false;
+      }
+
+      recorderStarting = false;
+      micStream = stream;
+      callActive = true;
+      noiseFloor = 0.015;
+      voiceAboveSince = 0;
+      silenceSince = 0;
+      startVad();
+      startCaptureLoop({ fromInterrupt: false });
+      return true;
+    }
+
+    function endCall() {
+      callActive = false;
+      callState = "idle";
+      activeTurnGen += 1;
+      transcribing = false;
+      stopSpeaking({ silent: true });
+      releaseMic();
+      try {
+        onInterrupt();
+      } catch (_e) {
+        /* ignore */
+      }
+      emitState({ error: null, notice: null });
+    }
+
+    function setCallState(next) {
+      if (next === "thinking") {
+        callState = "thinking";
+        stopRecorderOnly(true);
+        emitState({ error: null, notice: "Thinking…" });
+      } else if (next === "listening" && callActive && !speaking && !transcribing) {
+        callState = "listening";
+        startCaptureLoop({ fromInterrupt: false });
       }
     }
 
-    function toggleLang() {
-      lang = lang === "en-IN" ? "hi-IN" : "en-IN";
+    function resumeListeningIfCall() {
+      if (callActive && !speaking && !transcribing && !activeRecorder) {
+        startCaptureLoop({ fromInterrupt: false });
+      }
+    }
+
+    function beginTurn() {
+      activeTurnGen += 1;
+      return activeTurnGen;
+    }
+
+    function setLang(nextLang) {
+      lang = normalizeLang(nextLang);
       try {
         window.localStorage.setItem(LANG_KEY, lang);
       } catch (_e) {
@@ -540,6 +818,11 @@
       return lang;
     }
 
+    function cycleLang() {
+      const idx = VALID_LANGS.indexOf(lang);
+      return setLang(VALID_LANGS[(idx + 1) % VALID_LANGS.length]);
+    }
+
     function toggleReply() {
       replyEnabled = !replyEnabled;
       try {
@@ -547,29 +830,44 @@
       } catch (_e) {
         /* ignore */
       }
-      if (!replyEnabled) stopSpeaking();
+      if (!replyEnabled) stopSpeaking({ silent: true });
       emitState();
       return replyEnabled;
     }
 
     return {
-      startListening,
-      stopListening,
-      cancelListening,
-      toggleListening: () => (listening || recorderStarting ? stopListening(false) : startListening()),
+      startListening: startCall,
+      stopListening: () => (activeRecorder ? stopRecorderOnly(false) : endCall()),
+      cancelListening: endCall,
+      startCall,
+      endCall,
+      toggleListening: () => (callActive || recorderStarting ? endCall() : startCall()),
       speak,
-      stopSpeaking,
-      toggleLang,
+      stopSpeaking: () => stopSpeaking({ silent: false }),
+      setCallState,
+      resumeListeningIfCall,
+      beginTurn,
+      getTurnGen: () => activeTurnGen,
+      setLang,
+      toggleLang: cycleLang,
+      cycleLang,
       toggleReply,
+      triggerBargeIn,
+      isFillerOrNoise,
       getState: () => ({
+        callActive,
+        callState,
         listening,
         speaking,
         transcribing,
         mode,
         lang,
+        langLabel: langLabel(lang),
         replyEnabled,
-        sttSupported: Boolean(SpeechRec || canUseRecorder),
-        ttsSupported: Boolean(synth),
+        sttSupported,
+        ttsSupported,
+        error: lastError,
+        notice: lastNotice,
       }),
     };
   }
@@ -577,5 +875,8 @@
   window.TwiggyVoice = {
     create: createVoiceController,
     cleanForSpeech,
+    isFillerOrNoise,
+    normalizeLang,
+    langLabel,
   };
 })();

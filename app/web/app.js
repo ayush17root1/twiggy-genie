@@ -21,6 +21,9 @@
     authChef: null,
     pendingCartAction: null,
     voice: null,
+    chatAbortCtrl: null,
+    nextTurnInterrupted: false,
+    nextTurnGen: null,
     quickAllergens: new Set(),
     exploreLoaded: false,
   };
@@ -1805,12 +1808,41 @@
     let lastPreview = null;
     let sawDecline = false;
 
+    const fromInterruption = Boolean(state.nextTurnInterrupted);
+    state.nextTurnInterrupted = false;
+    const explicitTurnGen = state.nextTurnGen;
+    state.nextTurnGen = null;
+    const activeVoiceLang = state.voice ? state.voice.getState().lang : "hinglish";
+    if (state.chatAbortCtrl) {
+      try {
+        state.chatAbortCtrl.abort();
+      } catch (_e) {
+        /* ignore */
+      }
+    }
+    const chatCtrl = new AbortController();
+    state.chatAbortCtrl = chatCtrl;
+    const myTurnGen =
+      state.voice && typeof state.voice.beginTurn === "function"
+        ? explicitTurnGen !== null
+          ? explicitTurnGen
+          : state.voice.beginTurn()
+        : 0;
+    if (state.voice && state.voice.getState().callActive) {
+      state.voice.setCallState("thinking");
+    }
+
     try {
       const res = await fetch(`/api/chat/sessions/${encodeURIComponent(state.sessionId)}/stream`, {
         method: "POST",
         credentials: "same-origin",
         headers: authHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ message: msg }),
+        signal: chatCtrl.signal,
+        body: JSON.stringify({
+          message: msg,
+          voice_lang: activeVoiceLang,
+          interrupted: fromInterruption,
+        }),
       });
       if (res.status === 429) {
         const retryAfter = Number(res.headers.get("Retry-After")) || 12;
@@ -1916,8 +1948,9 @@
             }
             const activePreview = payload.preview || lastPreview;
             renderPreviewCard(activePreview, payload.state);
-            if (state.voice && finalReply) {
-              state.voice.speak(finalReply);
+            const speechReply = payload.speech_text || finalReply;
+            if (state.voice && speechReply) {
+              state.voice.speak(speechReply, { turnGen: myTurnGen });
             }
             if (state.chef && !payload.order) {
               if (payload.state === "AWAITING_HIGH_VALUE") {
@@ -1935,10 +1968,22 @@
       }
       el("chat-messages").scrollTop = el("chat-messages").scrollHeight;
     } catch (err) {
-      assistantBody.textContent = `Error: ${err.message}`;
-      if (state.chef) state.chef.setState("error", { message: err.message });
+      if (err && err.name === "AbortError") {
+        assistantBody.textContent = streamedText
+          ? `${streamedText} (interrupted)`
+          : "(Interrupted — listening to your new request.)";
+      } else {
+        assistantBody.textContent = `Error: ${err.message}`;
+        if (state.chef) state.chef.setState("error", { message: err.message });
+      }
     } finally {
+      if (state.chatAbortCtrl === chatCtrl) state.chatAbortCtrl = null;
       sendBtn.disabled = false;
+      if (state.voice && state.voice.getState().callActive && !state.voice.getState().speaking) {
+        if (typeof state.voice.resumeListeningIfCall === "function") {
+          window.setTimeout(() => state.voice.resumeListeningIfCall(), 80);
+        }
+      }
     }
   });
 
@@ -2007,9 +2052,32 @@
     const langBtn = el("voice-lang-btn");
     const replyBtn = el("voice-reply-btn");
     const stopBtn = el("voice-stop-btn");
+    const voiceStatePill = el("voice-state-pill");
     const voiceStatus = el("voice-status");
 
     state.voice = window.TwiggyVoice.create({
+      serverSpeak: async ({ text, lang, signal }) => {
+        if (!state.profile && !state.evalToken) {
+          throw new Error("Sign in to use server TTS.");
+        }
+        return fetch("/api/voice/speak", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ text, lang }),
+          signal,
+        });
+      },
+      onInterrupt: () => {
+        if (state.chatAbortCtrl) {
+          try {
+            state.chatAbortCtrl.abort();
+          } catch (_e) {
+            /* ignore */
+          }
+          state.chatAbortCtrl = null;
+        }
+      },
       fallbackTranscribe: async ({ audioBase64, mimeType, lang }) => {
         if (!state.profile && !state.evalToken) {
           throw new Error("Start Quick Try or log in first to use voice input.");
@@ -2038,7 +2106,7 @@
             throw new Error("Voice transcription is busy right now — wait a moment or type below.");
           }
           if (resp.status === 413) {
-            throw new Error("Recording was too long — keep it under 20 seconds.");
+            throw new Error("Recording was too long — keep it under 16 seconds.");
           }
           if (resp.status === 503) {
             throw new Error("Server voice transcription isn't configured — type below.");
@@ -2050,25 +2118,33 @@
         }
         return data;
       },
-      onInterim: (text) => {
-        if (text) el("chat-input").value = text;
-      },
-      onFinal: (text) => {
+      onFinal: (text, meta = {}) => {
+        state.nextTurnInterrupted = Boolean(meta && meta.interrupted);
+        state.nextTurnGen = meta && typeof meta.turnGen === "number" ? meta.turnGen : null;
         el("chat-input").value = text;
         if (voiceStatus) voiceStatus.textContent = `Heard: "${text}"`;
         el("chat-form").dispatchEvent(new Event("submit", { cancelable: true }));
       },
       onStateChange: (vs) => {
         if (micBtn) {
-          micBtn.classList.toggle("is-listening", vs.listening);
-          micBtn.textContent = vs.transcribing ? "..." : vs.listening ? "Stop" : "Mic";
-          micBtn.setAttribute("aria-pressed", String(vs.listening));
-          micBtn.disabled = !vs.sttSupported || Boolean(vs.transcribing);
+          micBtn.classList.toggle("is-listening", Boolean(vs.callActive || vs.listening));
+          micBtn.textContent = vs.callActive ? "End" : "Talk";
+          micBtn.setAttribute("aria-pressed", String(Boolean(vs.callActive)));
+          micBtn.disabled = !vs.sttSupported;
           if (!vs.sttSupported) micBtn.title = "Voice input not supported in this browser — type instead";
-          else if (vs.transcribing) micBtn.title = "Transcribing your recording…";
-          else micBtn.title = vs.listening ? "Stop and send voice order" : "Speak your order (en-IN / hi-IN)";
+          else if (vs.callActive) micBtn.title = "End hands-free voice call (Esc)";
+          else micBtn.title = "Start hands-free voice call (Hinglish / हिन्दी / English)";
         }
-        if (langBtn) langBtn.textContent = vs.lang;
+        if (voiceStatePill) {
+          const st = vs.callState || "idle";
+          voiceStatePill.classList.toggle("hidden", st === "idle");
+          voiceStatePill.classList.toggle("is-listening", st === "listening");
+          voiceStatePill.classList.toggle("is-thinking", st === "thinking");
+          voiceStatePill.classList.toggle("is-speaking", st === "speaking");
+          voiceStatePill.textContent =
+            st === "listening" ? "Listening" : st === "thinking" ? "Thinking" : st === "speaking" ? "Speaking" : "Idle";
+        }
+        if (langBtn) langBtn.textContent = vs.langLabel || vs.lang;
         if (replyBtn) {
           replyBtn.classList.toggle("is-on", vs.replyEnabled);
           replyBtn.textContent = vs.replyEnabled ? "Voice reply: On" : "Voice reply: Off";
@@ -2078,16 +2154,17 @@
         if (stopBtn) stopBtn.classList.toggle("hidden", !vs.speaking);
         if (voiceStatus) {
           if (vs.error) voiceStatus.textContent = vs.error;
-          else if (vs.transcribing) voiceStatus.textContent = vs.notice || "Transcribing your order…";
+          else if (vs.callState === "thinking" || vs.transcribing) {
+            voiceStatus.textContent = vs.notice || "Thinking…";
+          } else if (vs.speaking) voiceStatus.textContent = vs.notice || "Chef Genie is speaking… speak anytime to interrupt.";
           else if (vs.listening) {
-            voiceStatus.textContent = vs.notice || `Listening (${vs.lang})… speak your order`;
-          } else if (vs.speaking) voiceStatus.textContent = "Chef Genie is speaking…";
-          else if (!vs.sttSupported) voiceStatus.textContent = "Voice input unavailable in this browser — type anytime.";
+            voiceStatus.textContent = vs.notice || `Listening (${vs.langLabel || vs.lang})…`;
+          } else if (!vs.sttSupported) voiceStatus.textContent = "Voice input unavailable in this browser — type anytime.";
           else if (vs.notice) voiceStatus.textContent = vs.notice;
           else if (vs.error === null) voiceStatus.textContent = "";
         }
         if (state.chef && vs.listening) {
-          state.chef.setState("listening", { immediate: true, message: `Listening (${vs.lang})…` });
+          state.chef.setState("listening", { immediate: true, message: `Listening (${vs.langLabel || vs.lang})…` });
         }
       },
     });
@@ -2099,7 +2176,7 @@
       replyBtn.setAttribute("aria-pressed", String(initialVs.replyEnabled));
       replyBtn.disabled = !initialVs.ttsSupported;
     }
-    if (langBtn) langBtn.textContent = initialVs.lang;
+    if (langBtn) langBtn.textContent = initialVs.langLabel || initialVs.lang;
     if (micBtn && !initialVs.sttSupported) {
       micBtn.disabled = true;
       if (voiceStatus) voiceStatus.textContent = "Voice input unavailable in this browser — type anytime.";

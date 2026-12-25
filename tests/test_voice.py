@@ -1,6 +1,7 @@
-"""Tests for POST /api/voice/transcribe server-side speech fallback."""
+"""Tests for /api/voice/transcribe, /api/voice/speak, dual speech output, and barge-in safety."""
 
 import base64
+import json
 
 import httpx
 import pytest
@@ -8,12 +9,22 @@ from fastapi.testclient import TestClient
 
 from app.api.voice import (
     MAX_AUDIO_BYTES,
+    TTS_RATE_LIMIT_PER_MIN,
     VOICE_RATE_LIMIT_PER_MIN,
+    gemini_stream_tts,
     gemini_transcribe_audio,
+    tts_rate_limiter,
     voice_rate_limiter,
 )
 from app.auth.deps import require_current_user_id
 from app.config import Settings
+from app.genie.agent import (
+    _format_order_placed_speech,
+    _format_preview_speech,
+    _interrupted_confirm_messages,
+    _normalize_voice_lang,
+    _split_display_and_speech,
+)
 from app.main import create_app
 
 
@@ -21,12 +32,14 @@ def _make_sample_b64(size: int = 256) -> str:
     return base64.b64encode(b"\x1a\x45\xdf\xa3" + b"\x00" * (size - 4)).decode("ascii")
 
 
-def _make_app(*, transcriber=None, settings: Settings | None = None):
+def _make_app(*, transcriber=None, synthesizer=None, settings: Settings | None = None):
     cfg = settings or Settings(_env_file=None, app_env="development", gemini_api_key="test-key")
     app = create_app(settings=cfg)
     app.dependency_overrides[require_current_user_id] = lambda: "user_voice_test"
     if transcriber is not None:
         app.state.voice_transcriber = transcriber
+    if synthesizer is not None:
+        app.state.voice_synthesizer = synthesizer
     return app
 
 
@@ -105,7 +118,7 @@ def test_transcribe_rate_limits_per_user() -> None:
         return "paneer tikka"
 
     app = _make_app(transcriber=fake_transcriber)
-    payload = {"audio_base64": _make_sample_b64(), "mime_type": "audio/webm", "lang": "en-IN"}
+    payload = {"audio_base64": _make_sample_b64(), "mime_type": "audio/webm", "lang": "hinglish"}
     with TestClient(app) as client:
         for _ in range(VOICE_RATE_LIMIT_PER_MIN):
             assert client.post("/api/voice/transcribe", json=payload).status_code == 200
@@ -113,6 +126,39 @@ def test_transcribe_rate_limits_per_user() -> None:
         assert blocked.status_code == 429
         assert "VOICE_RATE_LIMITED" in blocked.json()["detail"]
     voice_rate_limiter.reset()
+
+
+def test_speak_requires_auth_streams_pcm_and_rate_limits() -> None:
+    unauth_app = create_app(settings=Settings(_env_file=None, app_env="development"))
+    with TestClient(unauth_app) as client:
+        resp = client.post(
+            "/api/voice/speak",
+            json={"text": "Hello", "lang": "en-IN"},
+        )
+        assert resp.status_code == 401
+
+    tts_rate_limiter.reset()
+
+    async def fake_synth(_text: str, _lang: str, _cfg: Settings, _voice: str | None):
+        yield (b"\x01\x02\x03\x04", 24000)
+        yield (b"\x05\x06\x07\x08", 24000)
+
+    app = _make_app(synthesizer=fake_synth)
+    payload = {"text": "आपका order confirm हो गया है।", "lang": "hinglish"}
+    with TestClient(app) as client:
+        ok = client.post("/api/voice/speak", json=payload)
+        assert ok.status_code == 200
+        assert ok.content == b"\x01\x02\x03\x04\x05\x06\x07\x08"
+        assert ok.headers["x-audio-format"] == "pcm_s16le"
+        assert ok.headers["x-audio-sample-rate"] == "24000"
+        assert ok.headers["x-voice-provider"] == "gemini"
+
+        for _ in range(TTS_RATE_LIMIT_PER_MIN - 1):
+            assert client.post("/api/voice/speak", json=payload).status_code == 200
+        blocked = client.post("/api/voice/speak", json=payload)
+        assert blocked.status_code == 429
+        assert "TTS_RATE_LIMITED" in blocked.json()["detail"]
+    tts_rate_limiter.reset()
 
 
 @pytest.mark.asyncio
@@ -164,3 +210,113 @@ async def test_gemini_transcribe_audio_uses_header_key_and_handles_missing_key(
     assert captured["headers"] == {"x-goog-api-key": "secret-key-123"}
     parts = captured["json"]["contents"][0]["parts"]  # type: ignore[index]
     assert parts[1]["inlineData"]["mimeType"] == "audio/webm"
+
+
+@pytest.mark.asyncio
+async def test_gemini_stream_tts_sends_verbatim_text_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+    sample_pcm = b"\x00\x01\x02\x03"
+    sse_line = "data: " + json.dumps(
+        {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {
+                                "inlineData": {
+                                    "mimeType": "audio/l16; rate=24000; channels=1",
+                                    "data": base64.b64encode(sample_pcm).decode("ascii"),
+                                }
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+    )
+
+    class FakeStreamResponse:
+        status_code = 200
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def aiter_lines(self):
+            yield sse_line
+
+    class FakeAsyncClient:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        def stream(self, _method: str, url: str, headers: dict[str, str], json: dict[str, object]):
+            captured["url"] = url
+            captured["headers"] = headers
+            captured["json"] = json
+            return FakeStreamResponse()
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeAsyncClient)
+    cfg = Settings(
+        _env_file=None,
+        gemini_api_key="tts-key-999\n",
+        gemini_tts_model="gemini-3.8-flash-tts",
+        gemini_tts_voice="Kore",
+    )
+    spoken = "आपका order confirm हो गया है।"
+    chunks = [chunk async for chunk in gemini_stream_tts(spoken, "hinglish", cfg, None)]
+    assert chunks == [(sample_pcm, 24000)]
+    assert "tts-key-999" not in str(captured["url"])
+    assert captured["headers"] == {
+        "x-goog-api-key": "tts-key-999",
+        "Content-Type": "application/json",
+    }
+    sent_text = captured["json"]["contents"][0]["parts"][0]["text"]  # type: ignore[index]
+    # Must send verbatim text only — no style prefix that the TTS model could read aloud.
+    assert sent_text == spoken
+
+
+def test_dual_display_and_speech_helpers() -> None:
+    raw = (
+        "Noted, 2 x Paneer Tikka Masala (`D0123`) — ₹560.\n"
+        "[[SPEECH]]जी, दो Paneer Tikka Masala आपके cart में add हो गए हैं। "
+        "Total 560 rupees है।[[/SPEECH]]"
+    )
+    display, speech = _split_display_and_speech(raw)
+    assert "[[SPEECH]]" not in display
+    assert "D0123" in display
+    assert "D0123" not in speech
+    assert "आपक" in speech or "आपके" in speech
+    assert "Paneer Tikka Masala" in speech
+
+    fb_display, fb_speech = _split_display_and_speech("**Dal Tadka** (`D0001`) — ₹180 | 20 min")
+    assert fb_display == "**Dal Tadka** (`D0001`) — ₹180 | 20 min"
+    assert "D0001" not in fb_speech
+    assert "180 rupees" in fb_speech
+
+    preview = {
+        "cart": {"items": [{"quantity": 2, "name": "Paneer Tikka"}]},
+        "total": 560,
+        "eta_minutes": 25,
+        "requires_high_value_confirmation": False,
+        "preference_warnings": [],
+    }
+    assert "560 rupees" in _format_preview_speech(preview, "hinglish")
+    assert "560 रुपये" in _format_preview_speech(preview, "hi-IN")
+    assert "560 rupees" in _format_preview_speech(preview, "en-IN")
+    assert "confirm" in _format_order_placed_speech({"total": 560, "eta_minutes": 25}, "hinglish")
+    assert _normalize_voice_lang("hinglish") == "hinglish"
+    assert _normalize_voice_lang("hi-IN") == "hi-IN"
+    assert _normalize_voice_lang("en-IN") == "en-IN"
+    disp, sp = _interrupted_confirm_messages("hinglish")
+    assert "did not confirm" in disp.lower()
+    assert "confirm नहीं किया" in sp

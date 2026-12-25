@@ -178,15 +178,16 @@
 
           <div class="voice-bar" id="voice-bar">
             <div class="voice-controls">
-              <button type="button" id="voice-lang-btn" class="ghost-btn voice-pill" title="Switch voice recognition language">en-IN</button>
-              <button type="button" id="voice-reply-btn" class="ghost-btn voice-pill" aria-pressed="false" title="Read Chef Genie's replies aloud">Voice reply: Off</button>
+              <span id="voice-state-pill" class="voice-state-pill hidden" aria-live="polite">Idle</span>
+              <button type="button" id="voice-lang-btn" class="ghost-btn voice-pill" title="Switch voice language: Hinglish, Hindi, or English">Hinglish</button>
+              <button type="button" id="voice-reply-btn" class="ghost-btn voice-pill" aria-pressed="true" title="Read Chef Genie's replies aloud">Voice reply: On</button>
               <button type="button" id="voice-stop-btn" class="ghost-btn voice-pill hidden">Stop speaking</button>
             </div>
             <span id="voice-status" class="voice-status muted" role="status" aria-live="polite"></span>
           </div>
 
           <form id="chat-form" class="chat-input-row">
-            <button type="button" id="mic-btn" class="mic-btn" aria-pressed="false" aria-label="Start voice ordering" title="Speak your order (en-IN / hi-IN)">Mic</button>
+            <button type="button" id="mic-btn" class="mic-btn" aria-pressed="false" aria-label="Start hands-free voice call" title="Start hands-free voice call (Hinglish / हिन्दी / English)">Talk</button>
             <input
               type="text"
               id="chat-input"

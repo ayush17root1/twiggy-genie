@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -43,7 +44,144 @@ Conversation style:
 - Include dish_id, price (Rs.), spice level, prep time, and ETA when recommending dishes because
   restaurants can have multiple dishes with the same name.
 - Keep replies concise, friendly, and accurate.
+
+Dual output for voice playback (always include at the end of final text replies):
+- After your normal chat reply, append a separate spoken version wrapped in
+  [[SPEECH]] and [[/SPEECH]].
+- Write [[SPEECH]] as 1 to 3 short, relaxed, natural sentences suitable for reading aloud:
+  - No markdown, no bullet symbols, no dish IDs like D0123, no pipes, no "Rs." symbol.
+  - Speak prices, quantities, and dish names clearly
+    (e.g. "two Paneer Tikka Masala, total 560 rupees").
+  - For hinglish: write Hindi words in Devanagari and English words in English letters
+    (e.g. "आपका order confirm हो गया है। दो Paneer Tikka Masala बीस मिनट में आ जाएंगे।").
+  - For hi-IN: write natural Hindi in Devanagari (keep brand/dish names natural).
+  - For en-IN: write natural Indian English.
+- Do NOT convert scripts by letter replacement. Write both versions naturally yourself.
 """
+
+_SPEECH_BLOCK_RE = re.compile(r"\[\[SPEECH\]\](.*?)\[\[/SPEECH\]\]", re.DOTALL | re.IGNORECASE)
+_VALID_VOICE_LANGS: frozenset[str] = frozenset({"hinglish", "hi-IN", "en-IN"})
+
+
+def _normalize_voice_lang(raw: str | None) -> str:
+    val = (raw or "hinglish").strip()
+    if val in _VALID_VOICE_LANGS:
+        return val
+    low = val.lower()
+    if low.startswith("hi"):
+        return "hi-IN"
+    if low.startswith("en"):
+        return "en-IN"
+    return "hinglish"
+
+
+def _clean_speech_fallback(text: str) -> str:
+    cleaned = re.sub(r"```[\s\S]*?```", " ", text or "")
+    cleaned = re.sub(r"`?D\d{4}`?", "", cleaned)
+    cleaned = re.sub(r"₹\s*(\d+)", r"\1 rupees", cleaned)
+    cleaned = re.sub(r"\bRs\.?\s*(\d+)", r"\1 rupees", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"[*_~`#|]", " ", cleaned)
+    cleaned = re.sub(r"\(\s*\)", "", cleaned)
+    cleaned = " ".join(cleaned.split()).strip()
+    return cleaned[:900]
+
+
+def _split_display_and_speech(raw: str) -> tuple[str, str]:
+    """Split optional [[SPEECH]]...[[/SPEECH]] tag from model output cleanly."""
+    match = _SPEECH_BLOCK_RE.search(raw or "")
+    display = _SPEECH_BLOCK_RE.sub("", raw or "").strip()
+    if match:
+        speech = " ".join(match.group(1).strip().split())
+        if speech:
+            return display, speech[:900]
+    return display, _clean_speech_fallback(display)
+
+
+def _format_preview_speech(preview: dict[str, Any], voice_lang: str) -> str:
+    """Build accurate spoken order summary directly from real preview/cart fields."""
+    cart = preview.get("cart") or {}
+    items = cart.get("items") or []
+    total = preview.get("total", 0)
+    eta = preview.get("eta_minutes", 0)
+    high_value = bool(preview.get("requires_high_value_confirmation"))
+    warnings = preview.get("preference_warnings") or []
+
+    parts = [f"{item['quantity']} {item['name']}" for item in items[:4]]
+    items_phrase = ", ".join(parts) if parts else "items"
+    if len(items) > 4:
+        items_phrase += f" and {len(items) - 4} more"
+
+    if voice_lang == "hi-IN":
+        base = (
+            f"आपके कार्ट में {items_phrase} है। कुल कीमत {total} रुपये है और डिलीवरी समय करीब {eta} मिनट है।"
+        )
+        if warnings:
+            return f"{base} पहले कार्ट या बजट में बदलाव कर लीजिए।"
+        if high_value:
+            return f"{base} यह ऑर्डर दो हजार रुपये से ऊपर है। पक्का करने के लिए हाँ बोलिए।"
+        return f"{base} ऑर्डर कन्फर्म करने के लिए हाँ बोलिए।"
+    if voice_lang == "en-IN":
+        base = (
+            f"In your cart: {items_phrase}. "
+            f"Total is {total} rupees, delivery in about {eta} minutes."
+        )
+        if warnings:
+            return f"{base} Please adjust your cart or budget before confirming."
+        if high_value:
+            return f"{base} This order is above 2000 rupees. Say yes to give a second confirmation."
+        return f"{base} Say yes to place this order, or tell me what to change."
+    # Hinglish: Hindi words in Devanagari, English words in Latin script.
+    base = (
+        f"आपके cart में {items_phrase} है। "
+        f"आपका total {total} rupees है और delivery करीब {eta} minutes में होगी।"
+    )
+    if warnings:
+        return f"{base} Please confirm करने से पहले cart या budget update कर दीजिए।"
+    if high_value:
+        return f"{base} यह order two thousand rupees से ऊपर है। Confirm करने के लिए दुबारा yes बोलिए।"
+    return f"{base} Order confirm करने के लिए yes बोलिए, या कुछ change करना हो तो बताइए।"
+
+
+def _format_order_placed_speech(order: dict[str, Any], voice_lang: str) -> str:
+    total = order.get("total")
+    eta = order.get("eta_minutes", 0)
+    if voice_lang == "hi-IN":
+        if total is not None:
+            return f"आपका ऑर्डर पक्का हो गया है। कुल कीमत {total} रुपये है। यह करीब {eta} मिनट में आ जाएगा।"
+        return f"आपका ऑर्डर पक्का हो गया है। यह करीब {eta} मिनट में आ जाएगा।"
+    if voice_lang == "en-IN":
+        if total is not None:
+            return (
+                f"Your order is placed. Total is {total} rupees. "
+                f"Estimated delivery is {eta} minutes."
+            )
+        return f"Your order is placed. Estimated delivery is {eta} minutes."
+    if total is not None:
+        return (
+            f"आपका order confirm हो गया है। "
+            f"Total {total} rupees है और delivery करीब {eta} minutes में होगी।"
+        )
+    return f"आपका order confirm हो गया है। Delivery करीब {eta} minutes में होगी।"
+
+
+def _interrupted_confirm_messages(voice_lang: str) -> tuple[str, str]:
+    display = (
+        "I heard an interruption while I was speaking, so I did not confirm your order. "
+        "Please say your full confirmation clearly (or tap Confirm) when you're ready."
+    )
+    if voice_lang == "hi-IN":
+        speech = "आपने बीच में रोका था, इसलिए मैंने ऑर्डर पक्का नहीं किया। तैयार हों तो पूरा हाँ बोलिए।"
+    elif voice_lang == "en-IN":
+        speech = (
+            "You interrupted mid-reply, so I did not confirm your order. "
+            "Say yes clearly when ready."
+        )
+    else:
+        speech = (
+            "आपने बीच में interrupt किया था, इसलिए order confirm नहीं किया। "
+            "Ready हों तो clear yes बोलिए।"
+        )
+    return display, speech
 
 
 @dataclass
@@ -51,6 +189,8 @@ class TurnResult:
     session_id: str
     state: str
     reply: str
+    speech_text: str = ""
+    voice_lang: str = "hinglish"
     trace: list[dict[str, Any]] = field(default_factory=list)
     cart: dict[str, Any] | None = None
     preview: dict[str, Any] | None = None
@@ -311,11 +451,14 @@ class GenieAgent:
         db: AsyncSession,
         session: ChatSession,
         profile: Profile,
+        *,
+        voice_lang: str = "hinglish",
     ) -> list[dict[str, Any]]:
         favorites = await compute_order_favorites(db, profile.user_id, limit=3)
         profile_summary = (
             f"User profile: city={profile.city}, diet={profile.diet}, "
-            f"allergens={profile.allergens or []}, default_budget={profile.default_budget}."
+            f"allergens={profile.allergens or []}, default_budget={profile.default_budget}. "
+            f"Preferred voice language mode: {voice_lang}."
         )
         if favorites:
             fav_parts = []
@@ -451,8 +594,11 @@ class GenieAgent:
         session_id: str,
         user_id: str,
         user_message: str,
+        voice_lang: str = "hinglish",
+        interrupted: bool = False,
     ) -> AsyncIterator[dict[str, Any]]:
         """Run one Genie turn, yielding SSE-friendly events."""
+        active_voice_lang = _normalize_voice_lang(voice_lang)
         session = await self._load_session(db, session_id, user_id)
         profile = await db.get(Profile, user_id)
         if profile is None:
@@ -486,13 +632,8 @@ class GenieAgent:
         # ------------------------------------------------------------------
         if session.state == "AWAITING_CONFIRM" and session.pending_confirmation_id:
             if is_explicit_affirmative(clean_user_msg):
-                if session.pending_high_value:
-                    session.state = "AWAITING_HIGH_VALUE"
-                    reply = (
-                        f"This order exceeds ₹{self._settings.high_value_threshold}. "
-                        "Please confirm a second time by replying 'yes' (or pressing Confirm) "
-                        "to place it."
-                    )
+                if interrupted:
+                    reply, speech_text = _interrupted_confirm_messages(active_voice_lang)
                     await self._append_message(db, session.id, role="assistant", content=reply)
                     await db.commit()
                     yield {"event": "status", "data": {"state": session.state}}
@@ -503,6 +644,49 @@ class GenieAgent:
                             "session_id": session.id,
                             "state": session.state,
                             "reply": reply,
+                            "speech_text": speech_text,
+                            "voice_lang": active_voice_lang,
+                            "trace": trace,
+                            "cart": latest_cart,
+                            "preview": latest_preview,
+                            "order": None,
+                        },
+                    }
+                    return
+                if session.pending_high_value:
+                    session.state = "AWAITING_HIGH_VALUE"
+                    reply = (
+                        f"This order exceeds ₹{self._settings.high_value_threshold}. "
+                        "Please confirm a second time by replying 'yes' (or pressing Confirm) "
+                        "to place it."
+                    )
+                    if active_voice_lang == "hi-IN":
+                        speech_text = (
+                            f"यह ऑर्डर {self._settings.high_value_threshold} रुपये से ऊपर है। "
+                            "पक्का करने के लिए दुबारा हाँ बोलिए।"
+                        )
+                    elif active_voice_lang == "en-IN":
+                        speech_text = (
+                            f"This order is above {self._settings.high_value_threshold} rupees. "
+                            "Say yes a second time to confirm."
+                        )
+                    else:
+                        speech_text = (
+                            f"यह order {self._settings.high_value_threshold} rupees से ऊपर है। "
+                            "Confirm करने के लिए दुबारा yes बोलिए।"
+                        )
+                    await self._append_message(db, session.id, role="assistant", content=reply)
+                    await db.commit()
+                    yield {"event": "status", "data": {"state": session.state}}
+                    yield {"event": "token", "data": {"text": reply}}
+                    yield {
+                        "event": "done",
+                        "data": {
+                            "session_id": session.id,
+                            "state": session.state,
+                            "reply": reply,
+                            "speech_text": speech_text,
+                            "voice_lang": active_voice_lang,
                             "trace": trace,
                             "cart": latest_cart,
                             "preview": latest_preview,
@@ -533,12 +717,14 @@ class GenieAgent:
                         f"Status: {payload.get('status')}. "
                         f"Estimated delivery: {payload.get('eta_minutes')} min."
                     )
+                    speech_text = _format_order_placed_speech(payload, active_voice_lang)
                 else:
                     msg = payload.get("message", "confirmation invalid")
                     reply = (
                         f"Could not place the order: {msg}. "
                         "Let's review your cart and create a fresh preview."
                     )
+                    speech_text = _clean_speech_fallback(reply)
                 await self._append_message(
                     db, session.id, role="assistant", content=reply, trace=trace
                 )
@@ -551,6 +737,8 @@ class GenieAgent:
                         "session_id": session.id,
                         "state": session.state,
                         "reply": reply,
+                        "speech_text": speech_text,
+                        "voice_lang": active_voice_lang,
                         "trace": trace,
                         "cart": latest_cart,
                         "preview": latest_preview,
@@ -567,6 +755,27 @@ class GenieAgent:
 
         elif session.state == "AWAITING_HIGH_VALUE" and session.pending_confirmation_id:
             if is_explicit_affirmative(clean_user_msg):
+                if interrupted:
+                    reply, speech_text = _interrupted_confirm_messages(active_voice_lang)
+                    await self._append_message(db, session.id, role="assistant", content=reply)
+                    await db.commit()
+                    yield {"event": "status", "data": {"state": session.state}}
+                    yield {"event": "token", "data": {"text": reply}}
+                    yield {
+                        "event": "done",
+                        "data": {
+                            "session_id": session.id,
+                            "state": session.state,
+                            "reply": reply,
+                            "speech_text": speech_text,
+                            "voice_lang": active_voice_lang,
+                            "trace": trace,
+                            "cart": latest_cart,
+                            "preview": latest_preview,
+                            "order": None,
+                        },
+                    }
+                    return
                 yield {
                     "event": "tool_start",
                     "data": {
@@ -589,9 +798,11 @@ class GenieAgent:
                         f"Total: ₹{payload.get('total')}. "
                         f"Estimated delivery: {payload.get('eta_minutes')} min."
                     )
+                    speech_text = _format_order_placed_speech(payload, active_voice_lang)
                 else:
                     msg = payload.get("message", "confirmation invalid")
                     reply = f"Could not place the order: {msg}. Let's preview your cart again."
+                    speech_text = _clean_speech_fallback(reply)
                 await self._append_message(
                     db, session.id, role="assistant", content=reply, trace=trace
                 )
@@ -604,6 +815,8 @@ class GenieAgent:
                         "session_id": session.id,
                         "state": session.state,
                         "reply": reply,
+                        "speech_text": speech_text,
+                        "voice_lang": active_voice_lang,
                         "trace": trace,
                         "cart": latest_cart,
                         "preview": latest_preview,
@@ -624,7 +837,7 @@ class GenieAgent:
         await self._sync_session_preferences_to_cart(db, user_id, parsed)
 
         model_tools = await mcp_client.list_model_tools()
-        history = await self._build_history(db, session, profile)
+        history = await self._build_history(db, session, profile, voice_lang=active_voice_lang)
         # Release DB read transaction before calling LLM / MCP loopback endpoints.
         profile_diet = profile.diet
         profile_allergens = list(profile.allergens or [])
@@ -633,6 +846,7 @@ class GenieAgent:
         max_calls = max(1, self._settings.genie_max_tool_calls)
         calls_used = 0
         final_reply: str | None = None
+        final_speech: str | None = None
 
         while calls_used <= max_calls:
             llm_resp = await self._llm.complete(history, model_tools)
@@ -640,9 +854,10 @@ class GenieAgent:
                 total_usage[k] += int(llm_resp.usage.get(k, 0))
 
             if not llm_resp.tool_calls:
-                final_reply = (llm_resp.content or "").strip() or (
+                raw_reply = (llm_resp.content or "").strip() or (
                     "I checked your request. How would you like to proceed?"
                 )
+                final_reply, final_speech = _split_display_and_speech(raw_reply)
                 await self._append_message(
                     db,
                     session.id,
@@ -827,6 +1042,7 @@ class GenieAgent:
                         session.pending_confirmation_id = None
                         session.pending_high_value = False
                     final_reply = _format_preview_message(payload)
+                    final_speech = _format_preview_speech(payload, active_voice_lang)
                     stop_for_preview = True
 
                 tool_text = (
@@ -867,6 +1083,7 @@ class GenieAgent:
                 break
 
         reply = final_reply or "How else can I help with your order?"
+        speech_text = final_speech or _clean_speech_fallback(reply)
         if parsed.untracked_warning and parsed.untracked_warning not in reply:
             reply = f"{reply}\n\n{parsed.untracked_warning}"
         elif (
@@ -891,6 +1108,8 @@ class GenieAgent:
                 "session_id": session.id,
                 "state": session.state,
                 "reply": reply,
+                "speech_text": speech_text,
+                "voice_lang": active_voice_lang,
                 "trace": trace,
                 "cart": latest_cart,
                 "preview": latest_preview,
@@ -908,11 +1127,18 @@ class GenieAgent:
         session_id: str,
         user_id: str,
         user_message: str,
+        voice_lang: str = "hinglish",
+        interrupted: bool = False,
     ) -> TurnResult:
         """Execute one turn and return the aggregated TurnResult."""
         done_data: dict[str, Any] = {}
         async for ev in self.run_turn_events(
-            db, session_id=session_id, user_id=user_id, user_message=user_message
+            db,
+            session_id=session_id,
+            user_id=user_id,
+            user_message=user_message,
+            voice_lang=voice_lang,
+            interrupted=interrupted,
         ):
             if ev["event"] == "done":
                 done_data = ev["data"]
@@ -920,6 +1146,8 @@ class GenieAgent:
             session_id=done_data.get("session_id", session_id),
             state=done_data.get("state", "BROWSING"),
             reply=done_data.get("reply", ""),
+            speech_text=done_data.get("speech_text", ""),
+            voice_lang=done_data.get("voice_lang", _normalize_voice_lang(voice_lang)),
             trace=list(done_data.get("trace", [])),
             cart=done_data.get("cart"),
             preview=done_data.get("preview"),

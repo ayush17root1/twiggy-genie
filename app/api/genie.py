@@ -23,6 +23,8 @@ router = APIRouter(prefix="/api/chat", tags=["genie"])
 
 class ChatMessageRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
+    voice_lang: str = Field(default="hinglish", max_length=16)
+    interrupted: bool = False
 
 
 def _get_agent(request: Request) -> GenieAgent:
@@ -126,7 +128,12 @@ async def send_chat_message(
     agent = _get_agent(request)
     try:
         res = await agent.run_turn(
-            db, session_id=session_id, user_id=user_id, user_message=body.message
+            db,
+            session_id=session_id,
+            user_id=user_id,
+            user_message=body.message,
+            voice_lang=body.voice_lang,
+            interrupted=body.interrupted,
         )
     except RateLimitError as exc:
         raise HTTPException(
@@ -147,6 +154,8 @@ async def send_chat_message(
         "session_id": res.session_id,
         "state": res.state,
         "reply": res.reply,
+        "speech_text": res.speech_text,
+        "voice_lang": res.voice_lang,
         "trace": res.trace,
         "cart": res.cart,
         "preview": res.preview,
@@ -168,7 +177,12 @@ async def stream_chat_message(
 
     async def sse() -> AsyncIterator[str]:
         async for ev in agent.run_turn_events(
-            db, session_id=session_id, user_id=user_id, user_message=body.message
+            db,
+            session_id=session_id,
+            user_id=user_id,
+            user_message=body.message,
+            voice_lang=body.voice_lang,
+            interrupted=body.interrupted,
         ):
             yield f"event: {ev['event']}\ndata: {json.dumps(ev['data'])}\n\n"
 
