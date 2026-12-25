@@ -9,13 +9,13 @@
 (() => {
   "use strict";
 
-  const TTS_KEY = "twiggy_voice_reply";
+  const TTS_KEY = "twiggy_voice_reply_v2";
   const LANG_KEY = "twiggy_voice_lang";
   const VALID_LANGS = ["hinglish", "hi-IN", "en-IN"];
   const MAX_RECORD_MS = 16000;
   const BARGE_IN_HOLD_MS = 300;
   const LISTEN_ONSET_MS = 140;
-  const END_SILENCE_MS = 1150;
+  const END_SILENCE_MS = 750;
   const IDLE_REARM_MS = 12000;
   const VAD_INTERVAL_MS = 30;
   const DEFAULT_SAMPLE_RATE = 24000;
@@ -304,10 +304,13 @@
       src.start(startAt);
     }
 
-    function speakWithBrowserFallback(spoken, gen) {
+    function speakWithBrowserFallback(spoken, gen, reason) {
       if (!synth || gen !== speakGen) {
         finishSpeakingIfDone(gen);
         return false;
+      }
+      if (reason && typeof console !== "undefined" && console.warn) {
+        console.warn("TwiggyVoice: falling back to browser TTS:", reason);
       }
       const targetLang = lang === "en-IN" ? "en-IN" : "hi-IN";
       const utter = new SpeechSynthesisUtterance(spoken);
@@ -324,7 +327,13 @@
       utter.onstart = () => {
         if (gen !== speakGen) return;
         speaking = true;
-        emitState({ error: null });
+        emitState({
+          error: null,
+          ttsEngine: "browser",
+          notice: reason
+            ? `Speaking (browser voice — ${reason})`
+            : "Speaking (browser voice)…",
+        });
       };
       utter.onend = () => {
         if (gen !== speakGen) return;
@@ -376,10 +385,10 @@
       stopSpeaking({ silent: true });
       const gen = speakGen;
       speaking = true;
-      emitState({ error: null, notice: "Speaking…" });
+      emitState({ error: null, ttsEngine: "gemini", notice: "Speaking (Gemini)…" });
 
       if (!serverSpeak) {
-        return speakWithBrowserFallback(spoken, gen);
+        return speakWithBrowserFallback(spoken, gen, "no server TTS");
       }
 
       const ctrl = new AbortController();
@@ -393,7 +402,8 @@
         if (gen !== speakGen) return false;
         if (!resp || !resp.ok || !resp.body) {
           if (ttsAbortCtrl === ctrl) ttsAbortCtrl = null;
-          return speakWithBrowserFallback(spoken, gen);
+          const statusMsg = resp ? `HTTP ${resp.status}` : "no response";
+          return speakWithBrowserFallback(spoken, gen, statusMsg);
         }
 
         const sampleRateHeader = Number(resp.headers.get("X-Audio-Sample-Rate") || DEFAULT_SAMPLE_RATE);
@@ -435,14 +445,18 @@
         }
         if (ttsAbortCtrl === ctrl) ttsAbortCtrl = null;
         if (!receivedAny) {
-          return speakWithBrowserFallback(spoken, gen);
+          return speakWithBrowserFallback(spoken, gen, "empty audio");
         }
         finishSpeakingIfDone(gen);
         return true;
       } catch (err) {
         if (ttsAbortCtrl === ctrl) ttsAbortCtrl = null;
         if (gen !== speakGen || (err && err.name === "AbortError")) return false;
-        return speakWithBrowserFallback(spoken, gen);
+        return speakWithBrowserFallback(
+          spoken,
+          gen,
+          err && err.message ? String(err.message).slice(0, 48) : "network error"
+        );
       }
     }
 

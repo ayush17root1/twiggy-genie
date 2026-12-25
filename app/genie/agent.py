@@ -455,10 +455,27 @@ class GenieAgent:
         voice_lang: str = "hinglish",
     ) -> list[dict[str, Any]]:
         favorites = await compute_order_favorites(db, profile.user_id, limit=3)
+        if voice_lang == "hi-IN":
+            voice_rule = (
+                "Active voice_lang=hi-IN: End with [[SPEECH]]...[[/SPEECH]] in pure natural Hindi "
+                "(Devanagari script only, no markdown/IDs)."
+            )
+        elif voice_lang == "en-IN":
+            voice_rule = (
+                "Active voice_lang=en-IN: End with [[SPEECH]]...[[/SPEECH]] in concise, natural "
+                "Indian English (no markdown/IDs)."
+            )
+        else:
+            voice_rule = (
+                "Active voice_lang=hinglish: End with [[SPEECH]]...[[/SPEECH]] where EVERY Hindi "
+                "word MUST be written in Devanagari script and English words stay in English "
+                "letters. Never put Roman Hinglish inside [[SPEECH]]. Example: "
+                "[[SPEECH]]जी! मैं Chef Genie हूँ। आपका order confirm हो गया है।[[/SPEECH]]"
+            )
         profile_summary = (
             f"User profile: city={profile.city}, diet={profile.diet}, "
             f"allergens={profile.allergens or []}, default_budget={profile.default_budget}. "
-            f"Preferred voice language mode: {voice_lang}."
+            f"{voice_rule}"
         )
         if favorites:
             fav_parts = []
