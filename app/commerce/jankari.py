@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.commerce.clock import get_now, to_ist
-from app.commerce.eta import estimate_eta_minutes
+from app.commerce.eta import estimate_eta_minutes, haversine_km
 from app.commerce.hours import is_restaurant_open
 from app.config import Settings, get_settings
 from app.db.models import Dish, Profile, Restaurant
@@ -471,10 +471,7 @@ async def _load_safe_open_dishes(
         eta_min = (
             estimate_eta_minutes(
                 dish.prep_minutes,
-                profile.lat,
-                profile.lng,
-                rest.lat,
-                rest.lng,
+                haversine_km(profile.lat, profile.lng, rest.lat, rest.lng),
                 speed_kmh=cfg.avg_speed_kmh,
             )
             if profile

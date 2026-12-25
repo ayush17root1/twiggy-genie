@@ -345,7 +345,9 @@
         calorie_limit: String(Math.max(50, Number(calorieLimit) || 500)),
         time_slot: activeSlot,
       });
-      if (String(calorieBudget).trim() !== "") qs.set("budget", String(Number(calorieBudget)));
+      if (String(calorieBudget).trim() !== "" && Number(calorieBudget) > 0) {
+        qs.set("budget", String(Number(calorieBudget)));
+      }
       try {
         const data = await apiFetch(`/api/jankari/calories?${qs.toString()}`);
         clear(host);
@@ -493,7 +495,9 @@
         time_slot: activeSlot,
         veg_only: String(wheelVegOnly),
       });
-      if (String(wheelBudget).trim() !== "") qs.set("budget", String(Number(wheelBudget)));
+      if (String(wheelBudget).trim() !== "" && Number(wheelBudget) > 0) {
+        qs.set("budget", String(Number(wheelBudget)));
+      }
       for (const id of wheelExcludeIds.slice(-6)) qs.append("exclude_ids", id);
 
       try {

@@ -231,6 +231,13 @@
   gap: 0.45rem;
   align-items: center;
 }
+.jankari-controls .explore-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
 .jankari-controls input[type="number"],
 .jankari-controls input[type="text"] {
   flex: 1 1 110px;

@@ -182,6 +182,27 @@ def test_jankari_endpoints_calories_weather_fallbacks_and_wheel(
         assert empty_w["items"] == []
         assert empty_w["message"]
 
+        # Authenticated user (with real profile lat/lng -> exercises haversine_km + ETA formula!)
+        tok_r = client.post(
+            "/api/eval/token",
+            json={"diet": "veg", "allergens": ["peanut"], "city": "Delhi", "budget": 500},
+        )
+        assert tok_r.status_code == 200
+        auth_h = {"Authorization": f"Bearer {tok_r.json()['token']}"}
+        app.state.jankari_weather_fetcher = cold_wx
+        auth_cal = client.get("/api/jankari/calories?calorie_limit=700", headers=auth_h)
+        assert auth_cal.status_code == 200 and auth_cal.json()["items"]
+        auth_wx = client.get("/api/jankari/weather?city=Delhi", headers=auth_h)
+        assert auth_wx.status_code == 200 and auth_wx.json()["items"]
+        auth_w = client.get("/api/jankari/wheel?veg_only=true", headers=auth_h)
+        assert auth_w.status_code == 200 and auth_w.json()["items"]
+        assert all(
+            i["city"] == "Delhi"
+            and i["veg_type"] == "veg"
+            and "peanut" not in (i["allergens"] or [])
+            for i in auth_w.json()["items"]
+        )
+
 
 def test_jankari_web_files_use_safe_dom_only() -> None:
     js = (WEB_DIR / "jankari.js").read_text(encoding="utf-8")
