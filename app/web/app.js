@@ -25,6 +25,7 @@
     nextTurnInterrupted: false,
     nextTurnGen: null,
     quickAllergens: new Set(),
+    signupAllergens: new Set(),
     exploreLoaded: false,
   };
 
@@ -987,10 +988,37 @@
     el("signup-form").classList.toggle("hidden", mode !== "signup");
     const qForm = el("quick-form");
     if (qForm) qForm.classList.toggle("hidden", mode !== "quick");
-    el("show-login-btn").classList.toggle("active", mode === "login");
-    el("show-signup-btn").classList.toggle("active", mode === "signup");
-    const qBtn = el("show-quick-btn");
-    if (qBtn) qBtn.classList.toggle("active", mode === "quick");
+    const showLogin = el("show-login-btn");
+    const showSignup = el("show-signup-btn");
+    const showQuick = el("show-quick-btn");
+    showLogin.classList.toggle("active", mode === "login");
+    showLogin.setAttribute("aria-selected", String(mode === "login"));
+    showSignup.classList.toggle("active", mode === "signup");
+    showSignup.setAttribute("aria-selected", String(mode === "signup"));
+    if (showQuick) {
+      showQuick.classList.toggle("active", mode === "quick");
+      showQuick.setAttribute("aria-selected", String(mode === "quick"));
+    }
+    const heading = el("auth-heading");
+    const subheading = el("auth-subheading");
+    if (heading && subheading) {
+      if (mode === "signup") {
+        heading.textContent = "Create your account";
+        subheading.textContent = "Save your diet, allergies, ratings, and order history securely.";
+      } else if (mode === "quick") {
+        heading.textContent = "Try as a guest";
+        subheading.textContent = "No email needed — explore every feature with an isolated demo profile.";
+      } else {
+        heading.textContent = "Welcome back";
+        subheading.textContent = "Log in to access your saved allergies, cart, orders & taste memory.";
+      }
+    }
+    const quickDivider = el("auth-quick-divider");
+    const quickJump = el("jump-quick-btn");
+    if (quickDivider) quickDivider.classList.toggle("hidden", mode === "quick");
+    if (quickJump) quickJump.classList.toggle("hidden", mode === "quick");
+    const errBox = el("auth-error");
+    if (errBox) errBox.classList.add("hidden");
   }
 
   // Event wiring
@@ -998,6 +1026,44 @@
   el("show-signup-btn").addEventListener("click", () => showAuthTab("signup"));
   const showQuickBtn = el("show-quick-btn");
   if (showQuickBtn) showQuickBtn.addEventListener("click", () => showAuthTab("quick"));
+
+  const jumpSignupBtn = el("jump-signup-btn");
+  if (jumpSignupBtn) jumpSignupBtn.addEventListener("click", () => showAuthTab("signup"));
+  const jumpLoginBtn = el("jump-login-btn");
+  if (jumpLoginBtn) jumpLoginBtn.addEventListener("click", () => showAuthTab("login"));
+  const jumpQuickBtn = el("jump-quick-btn");
+  if (jumpQuickBtn) jumpQuickBtn.addEventListener("click", () => showAuthTab("quick"));
+  const jumpSignupQuickBtn = el("jump-signup-from-quick-btn");
+  if (jumpSignupQuickBtn) jumpSignupQuickBtn.addEventListener("click", () => showAuthTab("signup"));
+
+  document.querySelectorAll("[data-toggle-pw]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = el(btn.getAttribute("data-toggle-pw"));
+      if (!target) return;
+      const reveal = target.type === "password";
+      target.type = reveal ? "text" : "password";
+      btn.textContent = reveal ? "Hide" : "Show";
+      btn.setAttribute("aria-label", reveal ? "Hide password" : "Show password");
+    });
+  });
+
+  const signupAllergenBox = el("signup-allergen-chips");
+  if (signupAllergenBox) {
+    clear(signupAllergenBox);
+    for (const allergen of TRACKED_ALLERGENS) {
+      const chip = mk("button", "allergen-chip", allergen.replace("_", " "));
+      chip.type = "button";
+      chip.setAttribute("aria-pressed", "false");
+      chip.addEventListener("click", () => {
+        const active = state.signupAllergens.has(allergen);
+        if (active) state.signupAllergens.delete(allergen);
+        else state.signupAllergens.add(allergen);
+        chip.classList.toggle("is-selected", !active);
+        chip.setAttribute("aria-pressed", String(!active));
+      });
+      signupAllergenBox.appendChild(chip);
+    }
+  }
 
   const quickForm = el("quick-form");
   if (quickForm) {
@@ -1043,7 +1109,7 @@
   el("signup-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    const allergens = String(fd.get("allergens") || "").split(",").map((s) => s.trim()).filter(Boolean);
+    const allergens = Array.from(state.signupAllergens);
     const budgetRaw = String(fd.get("default_budget") || "").trim();
     try {
       await api("/api/auth/signup", {
