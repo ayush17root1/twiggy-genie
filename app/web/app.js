@@ -1684,8 +1684,16 @@
                 const cart = await api(`/api/groups/${encodeURIComponent(g.group_id)}/import-to-cart`, { method: "POST" });
                 renderCart(cart);
                 switchTab("chat");
-                el("chat-input").value = "preview my cart";
-                el("chat-form").dispatchEvent(new Event("submit", { cancelable: true }));
+                const warnings = Array.isArray(cart.host_safety_warnings) ? cart.host_safety_warnings : [];
+                if (warnings.length) {
+                  appendMessage(
+                    "assistant",
+                    `Heads up — imported the group cart, but checkout will be blocked until conflicting items are removed:\n- ${warnings.join("\n- ")}`
+                  );
+                } else {
+                  el("chat-input").value = "preview my cart";
+                  el("chat-form").dispatchEvent(new Event("submit", { cancelable: true }));
+                }
               } catch (err) {
                 appendMessage("assistant", err.message);
                 switchTab("chat");
@@ -1698,8 +1706,19 @@
           const closeBtn = mk("button", "ghost-btn", "Close link");
           closeBtn.type = "button";
           closeBtn.addEventListener("click", async () => {
-            await api(`/api/groups/${encodeURIComponent(g.group_id)}/close`, { method: "POST" });
-            await loadGroups();
+            closeBtn.disabled = true;
+            try {
+              await api(`/api/groups/${encodeURIComponent(g.group_id)}/close`, { method: "POST" });
+              await loadGroups();
+            } catch (err) {
+              const box = el("new-group-link-box");
+              if (box) {
+                clear(box);
+                box.textContent = `Could not close group link: ${err.message}`;
+                box.classList.remove("hidden");
+              }
+              closeBtn.disabled = false;
+            }
           });
           actions.appendChild(closeBtn);
           card.appendChild(actions);
@@ -1716,16 +1735,47 @@
     createGroupForm.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const title = el("group-title-input").value.trim() || "Group Feast";
-      const created = await api("/api/groups", {
-        method: "POST",
-        body: JSON.stringify({ title, ttl_hours: 2 }),
-      });
-      const url = `${window.location.origin}${created.share_path}`;
       const box = el("new-group-link-box");
-      box.textContent = `Share link (expires in 2h): ${url}`;
-      box.classList.remove("hidden");
-      el("group-title-input").value = "";
-      await loadGroups();
+      try {
+        const created = await api("/api/groups", {
+          method: "POST",
+          body: JSON.stringify({ title, ttl_hours: 2 }),
+        });
+        const url = `${window.location.origin}${created.share_path}`;
+        clear(box);
+        const row = mk("div", "panel-actions");
+        row.style.flexWrap = "wrap";
+        row.appendChild(mk("span", "", "Share link (expires in 2h): "));
+        const link = document.createElement("a");
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = url;
+        link.style.color = "var(--accent-2, #38bdf8)";
+        link.style.wordBreak = "break-all";
+        row.appendChild(link);
+        const copyBtn = mk("button", "ghost-btn", "Copy link");
+        copyBtn.type = "button";
+        copyBtn.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(url);
+            copyBtn.textContent = "Copied!";
+            window.setTimeout(() => { copyBtn.textContent = "Copy link"; }, 1400);
+          } catch (_e) {
+            copyBtn.textContent = "Copy failed";
+            window.setTimeout(() => { copyBtn.textContent = "Copy link"; }, 1400);
+          }
+        });
+        row.appendChild(copyBtn);
+        box.appendChild(row);
+        box.classList.remove("hidden");
+        el("group-title-input").value = "";
+        await loadGroups();
+      } catch (err) {
+        clear(box);
+        box.textContent = `Could not create group link: ${err.message}`;
+        box.classList.remove("hidden");
+      }
     });
   }
   const refreshGroupsBtn = el("refresh-groups-btn");

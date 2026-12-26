@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas import DietLiteral
 from app.auth.deps import require_current_user_id
-from app.commerce.catalog import search_restaurants
+from app.commerce.catalog import get_restaurant_menu, search_restaurants
 from app.commerce.groups import (
     add_group_item,
     close_group_order,
@@ -88,6 +88,28 @@ async def api_group_search_restaurants(
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> dict[str, Any]:
     group = await get_group_by_token(db, token)
+    locked = group.get("restaurant")
+    if locked and locked.get("id"):
+        menu = await get_restaurant_menu(
+            db,
+            locked["id"],
+            None,
+            query=query,
+            diet=diet,
+            exclude_allergens=exclude_allergens,
+        )
+        rest = dict(menu["restaurant"])
+        rest["dishes"] = menu["dishes"]
+        rest["matching_safe_dish_count"] = len(menu["dishes"])
+        return {
+            "restaurants": [rest] if menu["dishes"] else [],
+            "total_found": 1 if menu["dishes"] else 0,
+            "locked_restaurant_id": locked["id"],
+            "effective_diet": menu["effective_diet"],
+            "excluded_allergens": menu["excluded_allergens"],
+            "untracked_warning": menu["untracked_warning"],
+            "disclaimer": menu["disclaimer"],
+        }
     return await search_restaurants(
         db,
         None,

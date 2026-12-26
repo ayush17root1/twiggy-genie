@@ -260,7 +260,7 @@ async def add_group_item(
             "INVALID_QUANTITY", "Quantity must be between 1 and 20.", status_code=422
         )
 
-    dish = await db.get(Dish, dish_id.strip())
+    dish = await db.get(Dish, dish_id.strip().upper())
     if dish is None:
         raise CommerceError("NOT_FOUND", "Dish not found.", status_code=404)
     rest = await db.get(Restaurant, dish.restaurant_id)

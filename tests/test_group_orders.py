@@ -117,13 +117,25 @@ async def test_safe_group_order_per_friend_safety_split_and_host_gate(
             ).json()["dishes"]
             assert menu, "Expected at least one safe gluten-free veg dish in same restaurant"
             safe_dish = menu[0]
+            # After lock, guest search returns ONLY the locked restaurant with its full safe menu.
+            locked_search = (
+                await http.get(
+                    f"/api/group/{share_tok}/restaurants",
+                    params={"diet": "veg", "exclude_allergens": "gluten"},
+                )
+            ).json()
+            assert locked_search["locked_restaurant_id"] == rest_d3
+            assert [r["id"] for r in locked_search["restaurants"]] == [rest_d3]
+            assert len(locked_search["restaurants"][0]["dishes"]) == len(menu)
+
+            # Lowercase dish_id is normalized cleanly just like cart endpoints.
             r_b = await http.post(
                 f"/api/group/{share_tok}/items",
                 json={
                     "participant_name": "Diya",
                     "participant_diet": "veg",
                     "participant_allergens": ["gluten"],
-                    "dish_id": safe_dish["dish_id"],
+                    "dish_id": safe_dish["dish_id"].lower(),
                     "quantity": 2,
                 },
             )

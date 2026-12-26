@@ -90,66 +90,80 @@
 
     const box = el("guest-results");
     clear(box);
+    showMsg("");
     box.appendChild(mk("p", "muted", "Checking safe dishes for your diet & allergies…"));
-    const res = await fetch(`/api/group/${encodeURIComponent(token)}/restaurants?${params.toString()}`);
-    const data = await res.json();
-    clear(box);
-    if (!res.ok) {
-      showMsg((data && data.error && data.error.message) || "Could not load dishes.");
-      return;
-    }
-    const rests = data.restaurants || [];
-    if (!rests.length) {
-      box.appendChild(mk("p", "muted", "No open restaurants matched your diet & allergen filters."));
-      return;
-    }
-    for (const rest of rests) {
-      const card = mk("div", "history-card");
-      card.appendChild(mk("div", "history-title", `${rest.name} (${rest.cuisine})`));
-      card.appendChild(mk("div", "history-meta", `Rating ${rest.rating} · ETA ${rest.eta_minutes} min`));
-      for (const dish of rest.dishes || []) {
-        const row = mk("div", "split-row");
-        const info = mk("div", "");
-        info.appendChild(mk("strong", "", dish.name));
-        const meta = `${String(dish.veg_type).toUpperCase()}${dish.jain_friendly ? " · Jain" : ""} · Spice ${dish.spice_level}/5 · ₹${dish.price}`;
-        info.appendChild(mk("div", "muted small-text", meta));
-        const addBtn = mk("button", "primary-btn", "Add mine");
-        addBtn.type = "button";
-        addBtn.addEventListener("click", async () => {
-          if (!name) {
-            showMsg("Please enter your name first.");
-            el("g-name").focus();
-            return;
-          }
-          addBtn.disabled = true;
-          try {
-            const resp = await fetch(`/api/group/${encodeURIComponent(token)}/items`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                participant_name: name,
-                participant_diet: diet,
-                participant_allergens: allergens,
-                dish_id: dish.dish_id,
-                quantity: 1,
-              }),
-            });
-            const body = await resp.json();
-            if (!resp.ok) {
-              showMsg((body && body.error && body.error.message) || "Blocked by safety rules.");
-            } else {
-              showMsg(`Added ${dish.name} for ${name}!`, true);
-              renderGroup(body);
-            }
-          } finally {
-            addBtn.disabled = false;
-          }
-        });
-        row.appendChild(info);
-        row.appendChild(addBtn);
-        card.appendChild(row);
+    try {
+      const res = await fetch(`/api/group/${encodeURIComponent(token)}/restaurants?${params.toString()}`);
+      const data = await res.json();
+      clear(box);
+      if (!res.ok) {
+        showMsg((data && data.error && data.error.message) || "Could not load dishes.");
+        return;
       }
-      box.appendChild(card);
+      if (data.locked_restaurant_id) {
+        box.appendChild(
+          mk("p", "muted small-text", "Showing all matching safe dishes from this group's restaurant.")
+        );
+      }
+      const rests = data.restaurants || [];
+      if (!rests.length) {
+        box.appendChild(mk("p", "muted", "No open restaurants matched your diet & allergen filters."));
+        return;
+      }
+      for (const rest of rests) {
+        const card = mk("div", "history-card");
+        card.appendChild(mk("div", "history-title", `${rest.name} (${rest.cuisine})`));
+        const etaPart = rest.eta_minutes !== null && rest.eta_minutes !== undefined ? ` · ETA ${rest.eta_minutes} min` : "";
+        card.appendChild(mk("div", "history-meta", `Rating ${rest.rating}${etaPart}`));
+        for (const dish of rest.dishes || []) {
+          const row = mk("div", "split-row");
+          const info = mk("div", "");
+          info.appendChild(mk("strong", "", dish.name));
+          const meta = `${String(dish.veg_type).toUpperCase()}${dish.jain_friendly ? " · Jain" : ""} · Spice ${dish.spice_level}/5 · ₹${dish.price}`;
+          info.appendChild(mk("div", "muted small-text", meta));
+          const addBtn = mk("button", "primary-btn", "Add mine");
+          addBtn.type = "button";
+          addBtn.addEventListener("click", async () => {
+            if (!name) {
+              showMsg("Please enter your name first.");
+              el("g-name").focus();
+              return;
+            }
+            addBtn.disabled = true;
+            try {
+              const resp = await fetch(`/api/group/${encodeURIComponent(token)}/items`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  participant_name: name,
+                  participant_diet: diet,
+                  participant_allergens: allergens,
+                  dish_id: dish.dish_id,
+                  quantity: 1,
+                }),
+              });
+              const body = await resp.json();
+              if (!resp.ok) {
+                showMsg((body && body.error && body.error.message) || "Blocked by safety rules.");
+              } else {
+                showMsg(`Added ${dish.name} for ${name}!`, true);
+                renderGroup(body);
+              }
+            } catch (_err) {
+              showMsg("Network error while adding dish. Please try again.");
+            } finally {
+              addBtn.disabled = false;
+            }
+          });
+          row.appendChild(info);
+          row.appendChild(addBtn);
+          card.appendChild(row);
+        }
+        box.appendChild(card);
+      }
+    } catch (_err) {
+      clear(box);
+      showMsg("Network error while loading safe dishes. Please try again.");
     }
   }
 
