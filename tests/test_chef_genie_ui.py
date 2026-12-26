@@ -24,6 +24,8 @@ def test_no_food_images_or_unsafe_dom_in_web_files() -> None:
         "group.html",
         "group.js",
         "dev_chef.html",
+        "welcome.js",
+        "welcome.css",
     ):
         text = (WEB_DIR / fname).read_text(encoding="utf-8")
         assert "/static/assets/" not in text, fname
@@ -158,3 +160,42 @@ def test_voice_module_supports_en_in_hi_in_and_safe_fallback() -> None:
     ):
         assert elem_id in index_html, elem_id
     assert "/static/voice.js" in index_html
+
+
+def test_login_welcome_animation_invariants() -> None:
+    welcome_js = (WEB_DIR / "welcome.js").read_text(encoding="utf-8")
+    welcome_css = (WEB_DIR / "welcome.css").read_text(encoding="utf-8")
+    index_html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    app_js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+
+    # All 7 requested multilingual greetings and exact closing quote.
+    for greeting in (
+        "Hello!",
+        "Namaste!",
+        "Kem Cho!",
+        "Sat Sri Akal!",
+        "Assalamualaikum!",
+        "Vanakkam!",
+        "Nomoshkar!",
+    ):
+        assert greeting in welcome_js, greeting
+    assert "Welcome to solving problems, the mini way." in welcome_js
+    assert "Twiggy + Genie" in welcome_js
+
+    # Zero autoplay audio, safe DOM, skip/escape, reduced motion, once-per-login storage.
+    for forbidden in ("new Audio", "AudioContext", "speechSynthesis"):
+        assert forbidden not in welcome_js
+    assert "sessionStorage" in welcome_js
+    assert "Escape" in welcome_js
+    assert "Skip" in welcome_js
+    assert "prefers-reduced-motion" in welcome_js
+    assert "prefers-reduced-motion" in welcome_css
+    assert "wg-poof-ring" in welcome_css
+    assert "wg-hat" in welcome_css
+    assert "wg-snap-burst" in welcome_css
+
+    # Wired into index.html and login/signup/guest/logout hooks in app.js.
+    assert "welcome.css" in index_html
+    assert "welcome.js" in index_html
+    assert app_js.count("triggerLoginWelcome()") == 4  # 1 def + login + signup + guest
+    assert "resetLoginWelcome()" in app_js

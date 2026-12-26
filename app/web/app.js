@@ -1065,6 +1065,26 @@
     }
   }
 
+  function triggerLoginWelcome() {
+    try {
+      if (window.ChefGenieWelcome && typeof window.ChefGenieWelcome.showOnce === "function") {
+        window.ChefGenieWelcome.showOnce();
+      }
+    } catch (_err) {
+      // Fail-safe: never block login
+    }
+  }
+
+  function resetLoginWelcome() {
+    try {
+      if (window.ChefGenieWelcome && typeof window.ChefGenieWelcome.resetFlag === "function") {
+        window.ChefGenieWelcome.resetFlag();
+      }
+    } catch (_err) {
+      // ignore
+    }
+  }
+
   const quickForm = el("quick-form");
   if (quickForm) {
     quickForm.addEventListener("submit", async (e) => {
@@ -1083,7 +1103,9 @@
           }),
         });
         setEvalToken(issued.token);
+        resetLoginWelcome();
         await bootstrapSession();
+        triggerLoginWelcome();
       } catch (err) {
         showAuth(err.message);
       } finally {
@@ -1100,7 +1122,9 @@
         method: "POST",
         body: JSON.stringify({ email: fd.get("email"), password: fd.get("password") }),
       });
+      resetLoginWelcome();
       await bootstrapSession();
+      triggerLoginWelcome();
     } catch (err) {
       showAuth(err.message);
     }
@@ -1124,13 +1148,16 @@
           address: String(fd.get("address") || ""),
         }),
       });
+      resetLoginWelcome();
       await bootstrapSession();
+      triggerLoginWelcome();
     } catch (err) {
       showAuth(err.message);
     }
   });
 
   async function resetSession(openQuick = true) {
+    resetLoginWelcome();
     if (state.orderStream) {
       state.orderStream.close();
       state.orderStream = null;
