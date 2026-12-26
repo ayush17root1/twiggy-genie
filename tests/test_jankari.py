@@ -319,3 +319,109 @@ def test_jankari_web_files_use_safe_dom_only() -> None:
     assert "prefers-reduced-motion" in css
     assert 'data-tab="jankari"' in html
     assert "tab-jankari" in html
+
+
+@pytest.mark.asyncio
+async def test_weather_city_aliases_and_prefers_india(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    from app.commerce.jankari import fetch_open_meteo_weather, normalize_weather_city
+
+    assert normalize_weather_city("bangalore") == "Bengaluru"
+    assert normalize_weather_city("  BLR ") == "Bengaluru"
+    assert normalize_weather_city("Bombay") == "Mumbai"
+    assert normalize_weather_city("Madras") == "Chennai"
+    assert normalize_weather_city("London") == "London"
+
+    seen_params: dict[str, object] = {}
+
+    class FakeResp:
+        def __init__(self, data: dict) -> None:
+            self._data = data
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return self._data
+
+    class FakeClient:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def get(self, url: str, params: dict | None = None):
+            if "geocoding-api" in url:
+                seen_params.update(params or {})
+                return FakeResp(
+                    {
+                        "results": [
+                            {
+                                "name": "Bengaluru Town",
+                                "country": "Pakistan",
+                                "country_code": "PK",
+                                "latitude": 24.8,
+                                "longitude": 67.0,
+                            },
+                            {
+                                "name": "Bengaluru",
+                                "country": "India",
+                                "country_code": "IN",
+                                "latitude": 12.97,
+                                "longitude": 77.59,
+                            },
+                        ]
+                    }
+                )
+            return FakeResp({"current": {"temperature_2m": 24.0, "weather_code": 0}})
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
+    wx = await fetch_open_meteo_weather("bangalore", None, None)
+    assert wx["ok"] is True
+    assert seen_params["name"] == "Bengaluru"
+    assert seen_params["count"] == 5
+    assert wx["city_label"] == "Bengaluru, India"
+
+
+@pytest.mark.asyncio
+async def test_jankari_off_hours_shows_safe_previews_excluding_permanently_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 09:45 IST — before 10:00 opening; replace hours with 10:00-23:00 while keeping R_CLS False.
+    monkeypatch.setenv("TWIGGY_NOW", "2026-12-26T09:45:00+05:30")
+    factory = await _seed_temp_db(tmp_path / "jankari_offhours.db")
+    async with factory() as session:
+        from sqlalchemy import update
+
+        await session.execute(update(Restaurant).values(open_hours="10:00-23:00"))
+        await session.commit()
+
+    app = create_app(settings=Settings(_env_file=None, app_env="development"))
+
+    async def _override_get_db() -> AsyncIterator[AsyncSession]:
+        async with factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = _override_get_db
+    with TestClient(app) as client:
+        wheel = client.get("/api/jankari/wheel?veg_only=true")
+        assert wheel.status_code == 200
+        data = wheel.json()
+        assert data["preview_only"] is True
+        assert 6 <= data["count"] <= 8
+        assert "closed" in (data["message"] or "").lower()
+        assert all(
+            i["restaurant_id"] != "R_CLS" and i["veg_type"] == "veg" and i["is_open_now"] is False
+            for i in data["items"]
+        )
+
+        cal = client.get("/api/jankari/calories?calorie_limit=500")
+        assert cal.status_code == 200
+        assert cal.json()["preview_only"] is True
+        assert cal.json()["items"]

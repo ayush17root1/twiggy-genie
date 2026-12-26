@@ -281,37 +281,44 @@
         item.nutrition_status === "estimated"
           ? `~${item.calories_est} kcal · ~${item.protein_g_est}g protein (est.)`
           : "Nutrition unavailable";
+      const isClosedPreview = item.is_open_now === false;
+      const openNote = isClosedPreview && item.open_hours ? ` · Opens ${item.open_hours}` : "";
       const metaLine = opts.showNutrition
-        ? `₹${item.price} · ${nutrText} · ${item.restaurant_name}`
-        : `₹${item.price} · ${item.restaurant_name} · ${item.eta_minutes} min`;
+        ? `₹${item.price} · ${nutrText} · ${item.restaurant_name}${openNote}`
+        : `₹${item.price} · ${item.restaurant_name} · ${item.eta_minutes} min${openNote}`;
       info.appendChild(mk("div", "jankari-dish-meta", metaLine));
       if (opts.showWhy && item.why) {
         info.appendChild(mk("div", "jankari-dish-why", item.why));
       }
       row.appendChild(info);
 
-      const btn = mk("button", "jankari-add-btn", "Add to cart");
+      const btn = mk("button", "jankari-add-btn", isClosedPreview ? "Opens later" : "Add to cart");
       btn.type = "button";
-      btn.addEventListener("click", async () => {
+      if (isClosedPreview) {
         btn.disabled = true;
-        btn.textContent = "Adding…";
-        try {
-          await onAddToCart(item);
-          btn.textContent = "Added!";
-          window.setTimeout(() => {
+        btn.title = item.open_hours ? `Kitchen open hours: ${item.open_hours} IST` : "Kitchen is closed right now";
+      } else {
+        btn.addEventListener("click", async () => {
+          btn.disabled = true;
+          btn.textContent = "Adding…";
+          try {
+            await onAddToCart(item);
+            btn.textContent = "Added!";
+            window.setTimeout(() => {
+              btn.textContent = "Add to cart";
+              btn.disabled = false;
+            }, 1200);
+          } catch (err) {
             btn.textContent = "Add to cart";
             btn.disabled = false;
-          }, 1200);
-        } catch (err) {
-          btn.textContent = "Add to cart";
-          btn.disabled = false;
-          const statusEl = el("jankari-toast");
-          if (statusEl) {
-            statusEl.textContent = err && err.message ? err.message : "Could not add to cart.";
-            statusEl.classList.remove("hidden");
+            const statusEl = el("jankari-toast");
+            if (statusEl) {
+              statusEl.textContent = err && err.message ? err.message : "Could not add to cart.";
+              statusEl.classList.remove("hidden");
+            }
           }
-        }
-      });
+        });
+      }
       row.appendChild(btn);
       return row;
     }
@@ -353,7 +360,7 @@
         clear(host);
         if (msgHost) {
           msgHost.textContent = data.message || data.disclaimer || "";
-          msgHost.classList.toggle("is-warn", !data.items || !data.items.length);
+          msgHost.classList.toggle("is-warn", Boolean(data.preview_only) || !data.items || !data.items.length);
         }
         for (const item of data.items || []) {
           host.appendChild(renderDishRow(item, { showNutrition: true }));
@@ -402,7 +409,11 @@
         }
         if (msgHost) {
           msgHost.textContent = data.notice || data.message || "";
-          msgHost.classList.toggle("is-warn", Boolean(data.weather && data.weather.fallback_used && data.notice));
+          msgHost.classList.toggle(
+            "is-warn",
+            Boolean(data.preview_only) ||
+              Boolean(data.weather && data.weather.fallback_used && data.notice)
+          );
         }
         clear(host);
         for (const item of data.items || []) {
@@ -510,7 +521,7 @@
         drawWheel(wheelItems);
         if (msgHost) {
           msgHost.textContent = data.message || `${wheelItems.length} real safe dishes on the wheel.`;
-          msgHost.classList.toggle("is-warn", !wheelItems.length);
+          msgHost.classList.toggle("is-warn", Boolean(data.preview_only) || !wheelItems.length);
         }
         if (spinBtn) spinBtn.disabled = !wheelItems.length;
         if (!wheelItems.length) renderWheelResult(null);

@@ -363,13 +363,39 @@ def classify_weather(temp_c: float | None, weather_code: int | None) -> WeatherB
     return "default"
 
 
+_CITY_ALIASES: dict[str, str] = {
+    "bangalore": "Bengaluru",
+    "blr": "Bengaluru",
+    "bengalore": "Bengaluru",
+    "bombay": "Mumbai",
+    "madras": "Chennai",
+    "calcutta": "Kolkata",
+    "poona": "Pune",
+    "new delhi": "Delhi",
+    "delhi ncr": "Delhi",
+    "hyd": "Hyderabad",
+    "gurgaon": "Gurugram",
+    "vizag": "Visakhapatnam",
+    "cochin": "Kochi",
+    "trivandrum": "Thiruvananthapuram",
+}
+
+
+def normalize_weather_city(raw_city: str | None) -> str:
+    cleaned = " ".join((raw_city or "").strip().split())
+    if not cleaned:
+        return ""
+    return _CITY_ALIASES.get(cleaned.lower(), cleaned)
+
+
 async def fetch_open_meteo_weather(
     city: str | None,
     lat: float | None,
     lng: float | None,
 ) -> dict[str, Any]:
     """Fetch live weather from Open-Meteo (free, no API key required)."""
-    resolved_label = (city or "").strip() or None
+    raw_label = (city or "").strip()
+    resolved_label = normalize_weather_city(raw_label) or None
     target_lat = lat
     target_lng = lng
 
@@ -379,13 +405,22 @@ async def fetch_open_meteo_weather(
                 return {"ok": False, "reason": "no_location"}
             geo = await client.get(
                 "https://geocoding-api.open-meteo.com/v1/search",
-                params={"name": resolved_label, "count": 1, "format": "json"},
+                params={"name": resolved_label, "count": 5, "format": "json"},
             )
             geo.raise_for_status()
             results = geo.json().get("results") or []
             if not results:
-                return {"ok": False, "reason": "invalid_city", "city_query": resolved_label}
-            hit = results[0]
+                return {"ok": False, "reason": "invalid_city", "city_query": raw_label}
+            # Prefer Indian city matches when names collide (e.g. avoid Pakistan towns).
+            hit = next(
+                (
+                    r
+                    for r in results
+                    if str(r.get("country_code") or "").upper() == "IN"
+                    or str(r.get("country") or "").strip().lower() == "india"
+                ),
+                results[0],
+            )
             target_lat = float(hit["latitude"])
             target_lng = float(hit["longitude"])
             country = str(hit.get("country") or "").strip()
@@ -418,6 +453,13 @@ async def fetch_open_meteo_weather(
         }
 
 
+def _format_off_hours_notice(ist_time: str) -> str:
+    return (
+        f"Kitchens are currently closed ({ist_time} — most open at 10:00 IST). "
+        "Showing safe menu previews; ordering unlocks when kitchens open."
+    )
+
+
 async def _load_safe_open_dishes(
     db: AsyncSession,
     user_id: str | None,
@@ -425,10 +467,11 @@ async def _load_safe_open_dishes(
     veg_only: bool = False,
     budget: int | None = None,
     settings: Settings | None = None,
-) -> tuple[list[dict[str, Any]], Profile | None]:
-    """Load real, currently open, diet/allergen-safe dishes from the DB."""
+) -> tuple[list[dict[str, Any]], Profile | None, bool, str]:
+    """Load real, diet/allergen-safe dishes; prefer open kitchens, preview active if all closed."""
     cfg = settings or get_settings()
     now_utc = get_now(settings=cfg)
+    ist_str = to_ist(now_utc).strftime("%H:%M IST")
 
     profile: Profile | None = None
     cart: Cart | None = None
@@ -457,9 +500,16 @@ async def _load_safe_open_dishes(
         stmt = stmt.where(Restaurant.city == profile.city)
 
     rows = (await db.execute(stmt)).all()
-    items: list[dict[str, Any]] = []
+    open_items: list[dict[str, Any]] = []
+    preview_items: list[dict[str, Any]] = []
+    any_open_restaurant = False
+
     for dish, rest in rows:
-        if not is_restaurant_open(rest.is_open, rest.open_hours, now_utc):
+        rest_open_now = is_restaurant_open(rest.is_open, rest.open_hours, now_utc)
+        if rest_open_now:
+            any_open_restaurant = True
+        elif not rest.is_open:
+            # Permanently closed venues (is_open=False) are NEVER suggested, even as previews.
             continue
         if budget is not None and dish.price > budget:
             continue
@@ -484,27 +534,36 @@ async def _load_safe_open_dishes(
             else dish.prep_minutes + 15
         )
         nutr = lookup_nutrition_estimate(clean_dish_name)
-        items.append(
-            {
-                "dish_id": dish.id,
-                "name": clean_dish_name,
-                "base_name": base_dish_name(clean_dish_name),
-                "restaurant_id": rest.id,
-                "restaurant_name": sanitize_text(rest.name),
-                "city": sanitize_text(rest.city),
-                "cuisine": sanitize_text(rest.cuisine),
-                "price": dish.price,
-                "veg_type": dish.veg_type,
-                "jain_friendly": dish.jain_friendly,
-                "spice_level": dish.spice_level,
-                "allergens": list(dish.allergens) if isinstance(dish.allergens, list) else None,
-                "prep_minutes": dish.prep_minutes,
-                "eta_minutes": eta_min,
-                "rating": dish.rating,
-                **nutr,
-            }
-        )
-    return items, profile
+        payload = {
+            "dish_id": dish.id,
+            "name": clean_dish_name,
+            "base_name": base_dish_name(clean_dish_name),
+            "restaurant_id": rest.id,
+            "restaurant_name": sanitize_text(rest.name),
+            "city": sanitize_text(rest.city),
+            "cuisine": sanitize_text(rest.cuisine),
+            "price": dish.price,
+            "veg_type": dish.veg_type,
+            "jain_friendly": dish.jain_friendly,
+            "spice_level": dish.spice_level,
+            "allergens": list(dish.allergens) if isinstance(dish.allergens, list) else None,
+            "prep_minutes": dish.prep_minutes,
+            "eta_minutes": eta_min,
+            "rating": dish.rating,
+            "is_open_now": rest_open_now,
+            "open_hours": rest.open_hours,
+            **nutr,
+        }
+        if rest_open_now:
+            open_items.append(payload)
+        else:
+            preview_items.append(payload)
+
+    # Strictly return open dishes whenever ANY kitchen in scope is currently open.
+    # Only fall back to safe previews during off-hours (e.g. 02:00–10:00 IST) so the wheel works.
+    if any_open_restaurant or not preview_items:
+        return open_items, profile, False, ist_str
+    return preview_items, profile, True, ist_str
 
 
 def _pick_unique_bases(
@@ -551,7 +610,9 @@ async def get_calorie_suggestions(
 ) -> dict[str, Any]:
     slot = normalize_time_slot(time_slot)
     slot_bases = TIME_SLOT_DISHES[slot]
-    all_safe, _ = await _load_safe_open_dishes(db, user_id, budget=budget, settings=settings)
+    all_safe, _, preview_only, ist_str = await _load_safe_open_dishes(
+        db, user_id, budget=budget, settings=settings
+    )
 
     eligible = [
         item
@@ -564,17 +625,20 @@ async def get_calorie_suggestions(
     ordered = slot_first + [item for item in eligible if item["base_name"] not in slot_bases]
     picked = _pick_unique_bases(ordered, limit, shuffle=False)
 
+    message: str | None = None
+    if not picked:
+        message = "No open safe menu items fit that calorie and budget limit right now."
+    elif preview_only:
+        message = _format_off_hours_notice(ist_str)
+
     return {
         "time_slot": slot,
         "calorie_limit": calorie_limit,
         "budget": budget,
+        "preview_only": preview_only,
         "items": picked,
         "count": len(picked),
-        "message": (
-            None
-            if picked
-            else "No open safe menu items fit that calorie and budget limit right now."
-        ),
+        "message": message,
         "disclaimer": (
             "Calories and protein are single-serving estimates (dataset has no nutrition columns)."
         ),
@@ -607,7 +671,9 @@ async def get_weather_suggestions(
         wx["bucket"] if wx.get("ok") and wx.get("bucket") in WEATHER_DISHES else "default"
     )
 
-    all_safe, _ = await _load_safe_open_dishes(db, user_id, settings=settings)
+    all_safe, _, preview_only, ist_str = await _load_safe_open_dishes(
+        db, user_id, settings=settings
+    )
     if bucket in WEATHER_DISHES:
         target_bases, bucket_reason = WEATHER_DISHES[bucket]
         matched = [item for item in all_safe if item["base_name"] in target_bases]
@@ -637,9 +703,13 @@ async def get_weather_suggestions(
             f"Pleasant {wx.get('temp_c')}°C weather in {wx.get('city_label')} — "
             f"showing {TIME_SLOTS_META[slot]['label']} picks."
         )
+    if preview_only and picked:
+        off_note = _format_off_hours_notice(ist_str)
+        notice = f"{notice} {off_note}" if notice else off_note
 
     return {
         "time_slot": slot,
+        "preview_only": preview_only,
         "weather": {
             "ok": bool(wx.get("ok")),
             "city_label": wx.get("city_label"),
@@ -669,25 +739,32 @@ async def get_wheel_items(
 ) -> dict[str, Any]:
     slot = normalize_time_slot(time_slot)
     slot_bases = TIME_SLOT_DISHES[slot]
-    all_safe, _ = await _load_safe_open_dishes(
+    all_safe, _, preview_only, ist_str = await _load_safe_open_dishes(
         db, user_id, veg_only=veg_only, budget=budget, settings=settings
     )
     excluded = {i.strip() for i in (exclude_ids or []) if i and i.strip()}
     filtered = [item for item in all_safe if item["dish_id"] not in excluded]
-    # Prioritize current time-of-day items; fill with remaining matching items if fewer than 6.
+    target_count = max(6, min(count, 8))
+    # Prioritize unique time-of-day dishes; fill with other safe dishes if fewer than 6 unique.
     slot_items = [item for item in filtered if item["base_name"] in slot_bases]
-    pool = slot_items if len(slot_items) >= 6 else filtered
-    picked = _pick_unique_bases(pool, max(6, min(count, 8)), shuffle=True)
+    picked = _pick_unique_bases(slot_items, target_count, shuffle=True)
+    if len(picked) < 6:
+        used_bases = {i["base_name"] for i in picked}
+        extras = [item for item in filtered if item["base_name"] not in used_bases]
+        picked.extend(_pick_unique_bases(extras, target_count - len(picked), shuffle=True))
+
+    message: str | None = None
+    if not picked:
+        message = "No open safe menu items match these filters — try raising the budget."
+    elif preview_only:
+        message = _format_off_hours_notice(ist_str)
 
     return {
         "time_slot": slot,
         "veg_only": veg_only,
         "budget": budget,
+        "preview_only": preview_only,
         "items": picked,
         "count": len(picked),
-        "message": (
-            None
-            if picked
-            else "No open safe menu items match these filters — try raising the budget."
-        ),
+        "message": message,
     }
