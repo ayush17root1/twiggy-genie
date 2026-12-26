@@ -15,8 +15,8 @@
   const MAX_RECORD_MS = 16000;
   const BARGE_IN_HOLD_MS = 320;
   const LISTEN_ONSET_MS = 220;
-  const MIN_SPEECH_DURATION_MS = 350;
-  const MIN_PEAK_RMS = 0.035;
+  const MIN_SPEECH_DURATION_MS = 280;
+  const MIN_PEAK_RMS = 0.028;
   const END_SILENCE_MS = 650;
   const IDLE_REARM_MS = 10000;
   const STT_TIMEOUT_MS = 12000;
@@ -592,6 +592,7 @@
       let finalText = "";
       let interimText = "";
       let failedToServer = false;
+      let lastConfidence = 1;
 
       activeSpeechRec = sr;
       listening = true;
@@ -603,9 +604,16 @@
         if (activeSpeechRec !== sr) return;
         let interim = "";
         for (let i = event.resultIndex; i < event.results.length; i += 1) {
-          const piece = event.results[i][0] ? event.results[i][0].transcript : "";
-          if (event.results[i].isFinal) finalText += piece;
-          else interim += piece;
+          const alt = event.results[i][0];
+          const piece = alt ? alt.transcript : "";
+          if (event.results[i].isFinal) {
+            finalText += piece;
+            if (alt && typeof alt.confidence === "number" && alt.confidence > 0) {
+              lastConfidence = alt.confidence;
+            }
+          } else {
+            interim += piece;
+          }
         }
         interimText = interim.trim();
         const combined = (finalText + " " + interim).trim();
@@ -640,6 +648,11 @@
           if (callActive && !speaking && !transcribing) startCaptureLoop({ fromInterrupt: false });
           return;
         }
+        if (lastConfidence < 0.45 && canUseRecorder) {
+          emitState({ error: null, notice: "Didn't catch that clearly — please say it again." });
+          if (callActive && !speaking && !transcribing) startCaptureLoop({ fromInterrupt: false });
+          return;
+        }
         emitState({ error: null, notice: `Heard: "${spoken}"` });
         onFinal(spoken, {
           interrupted: startedFromInterrupt,
@@ -666,7 +679,13 @@
 
     function startCaptureLoop({ fromInterrupt = false } = {}) {
       if (!callActive || !micStream) return;
-      if (!preferServerStt && SpeechRec) {
+      // Chrome's monolingual SpeechRecognition (en-IN/hi-IN) mangles mixed Hinglish
+      // (e.g. "North Indian khilao" -> "Northern and Cloud"). Use multilingual Gemini STT
+      // in hinglish mode when MediaRecorder is available; keep instant browser STT for
+      // single-language en-IN and hi-IN.
+      const useBrowserFastPath =
+        !preferServerStt && SpeechRec && (lang !== "hinglish" || !canUseRecorder);
+      if (useBrowserFastPath) {
         if (startFastBrowserStt({ fromInterrupt })) return;
       }
       if (!canUseRecorder) return;
@@ -1012,6 +1031,10 @@
         window.localStorage.setItem(LANG_KEY, lang);
       } catch (_e) {
         /* ignore */
+      }
+      if (callActive && listening && !speaking && !transcribing) {
+        stopRecorderOnly(true);
+        startCaptureLoop({ fromInterrupt: false });
       }
       emitState();
       return lang;

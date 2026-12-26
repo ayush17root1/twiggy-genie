@@ -218,6 +218,10 @@ async def gemini_transcribe_audio(
     prompt = (
         "You are a strict verbatim speech transcriber. "
         "Transcribe ONLY clearly audible human speech from this audio clip. "
+        "Preserve mixed-language (code-switched) speech verbatim — do not replace "
+        "Hindi words with similar-sounding English words or vice versa. "
+        "Keep English words in English letters and Hindi words as spoken "
+        "(Roman Hinglish or Devanagari). "
         "Do NOT guess, invent, complete, or assume what the speaker might want to say. "
         "If the clip is silent, very quiet, mostly background noise, breathing, a cough, "
         "keyboard/desk clicks, or unintelligible, output EXACTLY: [SILENCE] "
